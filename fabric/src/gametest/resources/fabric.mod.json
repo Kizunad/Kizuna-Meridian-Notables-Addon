@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_notables_test",
+  "version": "1.0.0",
+  "name": "江湖人物 GameTest",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.kizuna.meridian.notables.fabric.NotableTestProfiles"
+    ],
+    "fabric-gametest": [
+      "dev.kizuna.meridian.notables.fabric.NotableLedgerGameTest"
+    ]
+  },
+  "depends": {
+    "meridian_notables": "*"
+  }
+}

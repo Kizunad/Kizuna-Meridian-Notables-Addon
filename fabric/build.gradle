@@ -1,0 +1,94 @@
+plugins { id 'net.fabricmc.fabric-loom' }
+
+description = '江湖人物的 26.2 Fabric 接线：人物登记入口、世界账本存档、按世界日结算和调试指令。'
+
+repositories {
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+dependencies {
+    // 26.x 不混淆：直接用官方名编译，没有映射，模组依赖也不经重映射。
+    minecraft libs.minecraft
+    implementation libs.fabric.loader
+    implementation libs.fabric.api
+
+    // 纯规则和协议随正式 JAR 嵌套。
+    implementation project(':server')
+    include project(':server')
+    include project(':shared')
+    // /meridian 指令注册点来自必装的 Framework；开发运行由完整装配按同一组件装入。
+    compileOnly('dev.kizuna.meridian:fabric') { transitive = false }
+    // 逐式五级的门槛表归功法库，这里只读它的公开常量。
+    compileOnly files(kizunaWorkspace.artifact('technique', 'server', false))
+    // 配置写在 TOML，安装 JAR 自带解析库；版本目录条目是 Provider，嵌套声明单独写。
+    implementation libs.tomlj
+    include libs.tomlj
+    implementation libs.antlr.runtime
+    include libs.antlr.runtime
+}
+
+processResources {
+    inputs.property 'version', project.version
+    def preserveJsonEscapes = true
+    inputs.property 'preserveJsonEscapes', preserveJsonEscapes
+    filesMatching('fabric.mod.json') {
+        expand([version: project.version]) { escapeBackslash = preserveJsonEscapes }
+    }
+}
+
+// 开发运行沿用 Meridian 统一完整装配；Framework 的 server 库和 Protobuf 在安装 JAR 中是嵌套库，开发时显式补齐。
+apply from: new File(kizunaWorkspace.directory('framework'), 'scripts/full-assembly.gradle')
+dependencies {
+    localRuntime('local.meridian:server') { transitive = false }
+    localRuntime libs.protobuf.java
+    localRuntime files(kizunaWorkspace.artifact('human', 'client', false))
+}
+
+def gametestRunDirectory = providers.gradleProperty('gametestRunDir').getOrElse('build/gametest')
+
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+    }
+}
+
+loom {
+    mods {
+        meridian_notables { sourceSet sourceSets.main }
+        meridian_notables_test { sourceSet sourceSets.gametest }
+    }
+    runs {
+        gametest {
+            server()
+            name '江湖人物 GameTest'
+            source sourceSets.gametest
+            runDir gametestRunDirectory
+            vmArg '-Dfabric-api.gametest'
+            if (providers.gradleProperty('gametestFilter').isPresent()) {
+                vmArg "-Dfabric-api.gametest.filter=${providers.gradleProperty('gametestFilter').get()}"
+            }
+            vmArg '-Dfabric-api.gametest.report-file=build/gametest-results.xml'
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.named('runGametest') {
+        doFirst {
+            // 每局从空目录新建世界；固定本机地址与最小视距，避免占用用户环境。
+            // 完整装配里的 owo 在开发环境缺 eula.txt 时会读控制台确认，Gradle 进程没有输入会直接卡住，所以预先写好。
+            def runDirectory = file(gametestRunDirectory)
+            runDirectory.mkdirs()
+            new File(runDirectory, 'world').deleteDir()
+            new File(runDirectory, 'eula.txt').text = 'eula=true\n'
+            new File(runDirectory, 'server.properties').text = '''online-mode=false
+server-ip=127.0.0.1
+server-port=0
+generate-structures=false
+view-distance=2
+simulation-distance=2
+'''
+        }
+    }
+}

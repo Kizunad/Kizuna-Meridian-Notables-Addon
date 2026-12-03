@@ -1,0 +1,49 @@
+package dev.kizuna.meridian.notables.fabric;
+
+import dev.kizuna.meridian.notables.server.NotableGrowth;
+import dev.kizuna.meridian.notables.server.NotableSettings;
+import dev.kizuna.meridian.notables.server.PracticeScale;
+import dev.kizuna.meridian.technique.server.TechniquePractice;
+import java.util.ArrayList;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+
+/** 江湖人物的服务端接线：配置、等级表、每 tick 的结算和调试指令。 */
+public final class NotablesFabric implements ModInitializer {
+    private static NotableSettings settings;
+    private static PracticeScale scale;
+    private static NotableGrowth growth;
+
+    @Override
+    public void onInitialize() {
+        // 等级表照功法库的原样取，成长规则和功法库用同一张表。
+        var config = FabricLoader.getInstance().getConfigDir().resolve("meridian-notables.toml");
+        settings = NotableSettings.load(config);
+        scale = practiceScale();
+        growth = new NotableGrowth(settings, scale);
+        NotableCommands.register();
+        ServerTickEvents.END_SERVER_TICK.register(server -> NotableLedger.get(server).tick(server));
+    }
+
+    private static PracticeScale practiceScale() {
+        var thresholds = new ArrayList<Long>();
+        for (int level = 1; level <= TechniquePractice.MAX_LEVEL; level++) {
+            thresholds.add(TechniquePractice.threshold(level));
+        }
+        return new PracticeScale(thresholds);
+    }
+
+    static NotableSettings settings() {
+        // 模组初始化以后才有。
+        return settings;
+    }
+
+    static PracticeScale scale() {
+        return scale;
+    }
+
+    static NotableGrowth growth() {
+        return growth;
+    }
+}

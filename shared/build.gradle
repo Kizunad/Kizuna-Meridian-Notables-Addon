@@ -1,0 +1,11 @@
+plugins { id 'com.google.protobuf' }
+
+description = '江湖人物的世界账本协议。'
+
+dependencies {
+    api libs.protobuf.java
+}
+
+protobuf {
+    protoc { artifact = "com.google.protobuf:protoc:${libs.versions.protobuf.java.get()}" }
+}

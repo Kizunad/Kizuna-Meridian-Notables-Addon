@@ -1,0 +1,63 @@
+syntax = "proto3";
+package kizuna.meridian.notables.v1;
+option java_package = "dev.kizuna.meridian.notables.protocol.pb";
+option java_outer_classname = "NotableMessages";
+
+// 一个世界一份：每位登记在册的人物一条，键是人物键。没有档案的键原样保留，卸掉内容附属不丢档。
+message Ledger {
+  int32 schema = 1;
+  map<string, Notable> notables = 2;
+  // 调试跳日：世界日 = 主世界累计 tick 折成的日数加这个偏移，只由调试指令和测试改。
+  int64 debug_day_offset = 3;
+}
+
+// 一位人物的成长。世界日从 0 起；「through」是含当日的最后一天，小于等于建档日就是没有这段心境。
+message Notable {
+  // 建档那天；之前的日子不补算。
+  int64 founded_day = 1;
+  // 已经结算到哪一天（含）。
+  int64 settled_day = 2;
+  // 已学的式：式 ID 到累计练招经验，和功法库的五级表同一口径。
+  map<string, int64> forms = 3;
+  // 正在学的式；空串表示眼下没在学。
+  string studying = 4;
+  // 正在学的那一式已攒的领悟点。
+  int64 insight = 5;
+  // 两臂、两腿的训练成长，万分比。
+  int32 arm_growth = 6;
+  int32 leg_growth = 7;
+  int32 renown = 8;
+  // 养伤、知耻、得意各自持续到哪一天；同一天几段都在时按这个先后取。
+  int64 resting_through = 9;
+  int64 spurred_through = 10;
+  int64 content_through = 11;
+  // 每个玩家一条，键是玩家 UUID。
+  map<string, Relation> relations = 12;
+  // 最近的事，旧的在前，条数有上限。
+  repeated Event events = 13;
+}
+
+message Relation {
+  // −100 至 +100。
+  int32 favor = 1;
+  // 这名玩家胜过他、输给他各几场。
+  int32 player_wins = 2;
+  int32 player_losses = 3;
+}
+
+message Event {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // 一式升了一级：subject 是式 ID，value 是新等级。
+    LEVEL_UP = 1;
+    // 学成一式：subject 是式 ID。
+    LEARNED = 2;
+    // 败给玩家、胜了玩家：subject 是玩家 UUID。
+    DEFEATED = 3;
+    PREVAILED = 4;
+  }
+  int64 day = 1;
+  Kind kind = 2;
+  string subject = 3;
+  int64 value = 4;
+}

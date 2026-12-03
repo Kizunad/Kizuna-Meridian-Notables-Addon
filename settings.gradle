@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+// 相邻仓库位置、产物路径与第三方版本都由 Framework 的工作区脚本提供（kizunaWorkspace、libs）。
+apply from: new File(rootDir.parentFile, 'Kizuna-Meridian-Mod-Framework/scripts/workspace.gradle')
+
+rootProject.name = 'kizuna-meridian-notables-addon'
+include 'shared', 'server', 'fabric'
+
+// 指令注册点在 Framework 的 fabric 里；逐式五级的门槛表按文件读功法库的 server 库，不把功法库组合进来。
+// local.meridian 是框架的本地替换键；完整装配按坐标装入别的模组时，Loom 以框架真实坐标重新加入其传递库，所以真实坐标也登记替换。
+kizunaWorkspace.includeSource('framework', [
+        client: ['local.meridian:client', 'dev.kizuna.meridian:client'],
+        server: ['local.meridian:server', 'dev.kizuna.meridian:server']
+])

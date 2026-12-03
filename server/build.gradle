@@ -1,0 +1,11 @@
+description = '江湖人物的纯规则：建档、按世界日结算、心境与配置，不碰 Minecraft。'
+
+dependencies {
+    api project(':shared')
+    implementation libs.tomlj
+    testImplementation libs.junit4
+}
+
+test {
+    useJUnit()
+}

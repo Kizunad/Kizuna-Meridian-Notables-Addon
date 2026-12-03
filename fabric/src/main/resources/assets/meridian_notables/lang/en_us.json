@@ -1,0 +1,9 @@
+{
+  "commands.meridian_notables.unknown": "No such notable is registered: %s",
+  "commands.meridian_notables.show": "%s: founded on day %s, settled through day %s, renown %s",
+  "commands.meridian_notables.show.mood": "  Resting through day %s, spurred through day %s, content through day %s",
+  "commands.meridian_notables.show.growth": "  Training growth (basis points): arms %s, legs %s",
+  "commands.meridian_notables.show.form": "  %s: level %s, experience %s",
+  "commands.meridian_notables.show.studying": "  Studying %s, insight %s",
+  "commands.meridian_notables.advance": "World day moved to day %s"
+}

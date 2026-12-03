@@ -1,0 +1,9 @@
+{
+  "commands.meridian_notables.unknown": "没有登记这位人物：%s",
+  "commands.meridian_notables.show": "%s：第 %s 日建档，已结到第 %s 日，名声 %s",
+  "commands.meridian_notables.show.mood": "  养伤到第 %s 日，知耻到第 %s 日，得意到第 %s 日",
+  "commands.meridian_notables.show.growth": "  训练成长（万分比）：臂 %s，腿 %s",
+  "commands.meridian_notables.show.form": "  %s：%s 级，经验 %s",
+  "commands.meridian_notables.show.studying": "  在学 %s，领悟点 %s",
+  "commands.meridian_notables.advance": "世界日拨到第 %s 日"
+}

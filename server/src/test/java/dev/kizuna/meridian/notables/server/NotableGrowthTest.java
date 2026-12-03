@@ -1,0 +1,318 @@
+package dev.kizuna.meridian.notables.server;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Event;
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Ledger;
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Notable;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import org.junit.Test;
+
+public class NotableGrowthTest {
+    private static final PracticeScale SCALE = new PracticeScale(List.of(0L, 300L, 900L, 2_100L, 4_200L));
+    private static final NotableGrowth GROWTH = new NotableGrowth(NotableSettings.defaults(), SCALE);
+    private static final String THRUST = "test:thrust";
+    private static final String LIFT = "test:lift";
+    private static final String SWEEP = "test:sweep";
+    private static final String PLAYER = "00000000-0000-0000-0000-000000000001";
+    private static final String OTHER = "00000000-0000-0000-0000-000000000002";
+    private static final int PERF_PEOPLE = 1_000;
+    private static final long PERF_DAYS = 365;
+    private static final int PERF_ROUNDS = 30;
+    private static final long PERF_BUDGET_MICROS = 50_000;
+
+    private static NotableProfile swordsman() {
+        // 勤度 30，两式都从四级起，清单里还有一式要学。
+        var starting = new LinkedHashMap<String, Integer>();
+        starting.put(THRUST, 4);
+        starting.put(LIFT, 4);
+        return new NotableProfile("swordsman", NotableProfile.KEEN, Temperament.YIELDING, starting, List.of(SWEEP));
+    }
+
+    @Test
+    public void foundingStartsAtProfileLevelsWithoutBackFill() {
+        Notable founded = GROWTH.found(swordsman(), 50);
+
+        assertEquals(50, founded.getFoundedDay());
+        assertEquals(50, founded.getSettledDay());
+        assertEquals(2_100, founded.getFormsOrThrow(THRUST));
+        assertEquals(2_100, founded.getFormsOrThrow(LIFT));
+        assertEquals("已有四级的式，建档当天就开始学清单里的下一式", SWEEP, founded.getStudying());
+        assertEquals(0, founded.getArmGrowth());
+        assertEquals(0, founded.getEventsCount());
+    }
+
+    @Test
+    public void ordinaryDaysGiveFocusFullAndOthersHalf() {
+        Notable settled = GROWTH.settle(GROWTH.found(swordsman(), 0), swordsman(), 5);
+
+        // 并列时主练式取字典序在前的 test:lift：每日 30；另一式每日 15；领悟点和训练成长每日 30。
+        assertEquals(2_250, settled.getFormsOrThrow(LIFT));
+        assertEquals(2_175, settled.getFormsOrThrow(THRUST));
+        assertEquals(150, settled.getInsight());
+        assertEquals(150, settled.getArmGrowth());
+        assertEquals(150, settled.getLegGrowth());
+        assertEquals(5, settled.getSettledDay());
+    }
+
+    @Test
+    public void defeatRestsThenSpursUntilTheFocusFormMaxesOnDayFortyTwo() {
+        NotableProfile profile = swordsman();
+        Notable beaten = GROWTH.defeated(GROWTH.found(profile, 0), profile, PLAYER, 0);
+
+        // 第 1、2 日养伤不长。
+        assertEquals(2_100, GROWTH.settle(beaten, profile, 2).getFormsOrThrow(LIFT));
+        // 第 3 日起知耻，每日 60。
+        assertEquals(2_160, GROWTH.settle(beaten, profile, 3).getFormsOrThrow(LIFT));
+        // 知耻 30 日到第 32 日：2,100 + 1,800。
+        assertEquals(3_900, GROWTH.settle(beaten, profile, 32).getFormsOrThrow(LIFT));
+        // 之后常态每日 30，第 41 日还差 30，第 42 日满级。
+        assertEquals(4_170, GROWTH.settle(beaten, profile, 41).getFormsOrThrow(LIFT));
+        Notable maxed = GROWTH.settle(beaten, profile, 42);
+        assertEquals(4_200, maxed.getFormsOrThrow(LIFT));
+        Event levelUp = maxed.getEventsList().stream()
+                .filter(event -> event.getKind() == Event.Kind.LEVEL_UP && event.getSubject().equals(LIFT))
+                .findFirst().orElseThrow();
+        assertEquals(42, levelUp.getDay());
+        assertEquals(5, levelUp.getValue());
+        // 记这名玩家胜一场，服气的人好感 +5，名声先 −1。
+        assertEquals(1, beaten.getRelationsOrThrow(PLAYER).getPlayerWins());
+        assertEquals(5, beaten.getRelationsOrThrow(PLAYER).getFavor());
+        assertEquals(-1, beaten.getRenown());
+    }
+
+    @Test
+    public void afterTheFocusFormMaxesTheNextHighestTakesOver() {
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 0);
+
+        // 常态：主练式 70 日满级（2,100 ÷ 30）；另一式那时是 2,100 + 70 × 15 = 3,150，之后改得每日 30。
+        Notable day70 = GROWTH.settle(founded, profile, 70);
+        assertEquals(4_200, day70.getFormsOrThrow(LIFT));
+        assertEquals(3_150, day70.getFormsOrThrow(THRUST));
+        Notable day71 = GROWTH.settle(founded, profile, 71);
+        assertEquals(3_180, day71.getFormsOrThrow(THRUST));
+    }
+
+    @Test
+    public void studyCompletesAfterTheInsightCostAndTheNewFormStartsAtZero() {
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 0);
+
+        // 300 领悟点，每日 30：第 9 日还没学成，第 10 日学成。
+        Notable day9 = GROWTH.settle(founded, profile, 9);
+        assertFalse(day9.containsForms(SWEEP));
+        assertEquals(270, day9.getInsight());
+        Notable day10 = GROWTH.settle(founded, profile, 10);
+        assertEquals(0, day10.getFormsOrThrow(SWEEP));
+        assertEquals("", day10.getStudying());
+        assertEquals(0, day10.getInsight());
+        assertEquals(2, day10.getRenown());
+        // 学成以后它是「其余已学的式」，每日 15：第 30 日到 300 升二级。
+        Notable day30 = GROWTH.settle(founded, profile, 30);
+        assertEquals(300, day30.getFormsOrThrow(SWEEP));
+        assertTrue(day30.getEventsList().stream().anyMatch(event -> event.getKind() == Event.Kind.LEVEL_UP
+                && event.getSubject().equals(SWEEP) && event.getDay() == 30 && event.getValue() == 2));
+    }
+
+    @Test
+    public void aNoviceWithNoFormsStudiesFromTheStart() {
+        var profile = new NotableProfile("boxer", NotableProfile.STEADY, Temperament.GRUDGING, Map.of(),
+                List.of(THRUST, LIFT));
+        Notable founded = GROWTH.found(profile, 0);
+        assertEquals(THRUST, founded.getStudying());
+
+        // 勤度 20：15 日学成第一式。第二式要等第一式到四级（2,100，每日 20，105 日）才开始学。
+        Notable day15 = GROWTH.settle(founded, profile, 15);
+        assertEquals(0, day15.getFormsOrThrow(THRUST));
+        assertEquals("", day15.getStudying());
+        assertEquals("", GROWTH.settle(founded, profile, 119).getStudying());
+        assertEquals(LIFT, GROWTH.settle(founded, profile, 120).getStudying());
+    }
+
+    @Test
+    public void victoryEndsTheSpurAndSlowsGrowthForTenDays() {
+        NotableProfile profile = swordsman();
+        Notable beaten = GROWTH.defeated(GROWTH.found(profile, 0), profile, PLAYER, 0);
+        Notable day10 = GROWTH.settle(beaten, profile, 10);
+        Notable won = GROWTH.prevailed(day10, OTHER, 10);
+
+        // 第 3 至 10 日知耻 8 日得 480；胜后得意 10 日每日 15，再往后常态每日 30。
+        assertEquals(2_580, day10.getFormsOrThrow(LIFT));
+        assertEquals(2_730, GROWTH.settle(won, profile, 20).getFormsOrThrow(LIFT));
+        assertEquals(2_760, GROWTH.settle(won, profile, 21).getFormsOrThrow(LIFT));
+        assertEquals(1, won.getRelationsOrThrow(OTHER).getPlayerLosses());
+        assertEquals(0, won.getRelationsOrThrow(OTHER).getFavor());
+        // 败 −1，学成 +2（第 3 至 10 日知耻攒 480 领悟点，第 7 日学成），胜 +2。
+        assertEquals(3, won.getRenown());
+    }
+
+    @Test
+    public void grudgingNotablesLoseFavorAndFavorIsBounded() {
+        var profile = new NotableProfile("clerk", NotableProfile.LAX, Temperament.GRUDGING, Map.of(), List.of());
+        Notable state = GROWTH.found(profile, 0);
+        for (int bout = 0; bout < 30; bout++) {
+            state = GROWTH.defeated(state, profile, PLAYER, 0);
+        }
+
+        assertEquals(-100, state.getRelationsOrThrow(PLAYER).getFavor());
+        assertEquals(30, state.getRelationsOrThrow(PLAYER).getPlayerWins());
+    }
+
+    @Test
+    public void growthAndFormsStopAtTheirCaps() {
+        NotableProfile profile = swordsman();
+        Notable old = GROWTH.settle(GROWTH.found(profile, 0), profile, 5_000);
+
+        assertEquals(4_200, old.getFormsOrThrow(LIFT));
+        assertEquals(4_200, old.getFormsOrThrow(THRUST));
+        assertEquals(4_200, old.getFormsOrThrow(SWEEP));
+        assertEquals(5_000, old.getArmGrowth());
+        assertEquals(5_000, old.getLegGrowth());
+        assertSame("已经结到的日子再结一次原样返回", old, GROWTH.settle(old, profile, 5_000));
+    }
+
+    @Test
+    public void eventsKeepOnlyTheNewest() {
+        var profile = new NotableProfile("clerk", NotableProfile.LAX, Temperament.YIELDING, Map.of(), List.of());
+        Notable state = GROWTH.found(profile, 0);
+        for (int day = 1; day <= 100; day++) {
+            state = GROWTH.prevailed(state, PLAYER, day);
+        }
+
+        assertEquals(64, state.getEventsCount());
+        assertEquals(37, state.getEvents(0).getDay());
+        assertEquals(100, state.getEvents(63).getDay());
+    }
+
+    @Test
+    public void oneLongSettlementEqualsSettlingDayByDay() {
+        // 随机的档案和胜负日程（种子写死）：一次跳到底、逐日结、不规则地分几次结，三种走法的账本逐字节相同。
+        Random random = new Random(20261203);
+        for (int round = 0; round < 200; round++) {
+            NotableProfile profile = randomProfile(random, "n" + round);
+            List<long[]> bouts = randomBouts(random);
+            long horizon = 400;
+            byte[] leap = NotableLedgers.encode(play(profile, bouts, horizon, horizon));
+            byte[] daily = NotableLedgers.encode(play(profile, bouts, horizon, 1));
+            byte[] uneven = NotableLedgers.encode(play(profile, bouts, horizon, 7));
+            assertArrayEquals("第 " + round + " 组：一次跳到底和逐日结不一样", daily, leap);
+            assertArrayEquals("第 " + round + " 组：七日一结和逐日结不一样", daily, uneven);
+        }
+    }
+
+    private static NotableProfile randomProfile(Random random, String key) {
+        List<String> pool = List.of("f:a", "f:b", "f:c", "f:d", "f:e", "f:f");
+        var starting = new LinkedHashMap<String, Integer>();
+        int known = random.nextInt(4);
+        for (int index = 0; index < known; index++) {
+            starting.put(pool.get(index), 1 + random.nextInt(5));
+        }
+        List<String> syllabus = pool.subList(known, known + random.nextInt(3));
+        int diligence = 1 + random.nextInt(45);
+        Temperament temperament = Temperament.values()[random.nextInt(2)];
+        return new NotableProfile(key, diligence, temperament, starting, syllabus);
+    }
+
+    private static List<long[]> randomBouts(Random random) {
+        // 每项：哪一日、是不是败给玩家。按日子升序。
+        var bouts = new ArrayList<long[]>();
+        long day = 0;
+        int count = random.nextInt(6);
+        for (int index = 0; index < count; index++) {
+            day += 1 + random.nextInt(60);
+            bouts.add(new long[] {day, random.nextInt(2)});
+        }
+        return bouts;
+    }
+
+    private static Ledger play(NotableProfile profile, List<long[]> bouts, long horizon, long stride) {
+        // 每隔 stride 日结一次；有胜负的那一日先结到当天再记胜负。
+        Ledger ledger = NotableLedgers.settle(NotableLedgers.empty(), GROWTH, profile, 0);
+        for (long day = 1; day <= horizon; day++) {
+            long today = day;
+            boolean bout = bouts.stream().anyMatch(entry -> entry[0] == today);
+            if (!bout && day % stride != 0 && day != horizon) {
+                continue;
+            }
+            ledger = NotableLedgers.settle(ledger, GROWTH, profile, day);
+            for (long[] entry : bouts) {
+                if (entry[0] == day) {
+                    ledger = fought(ledger, profile, entry[1] == 1, day);
+                }
+            }
+        }
+        return ledger;
+    }
+
+    private static Ledger fought(Ledger ledger, NotableProfile profile, boolean beaten, long day) {
+        Notable before = ledger.getNotablesOrThrow(profile.key());
+        if (beaten) {
+            return ledger.toBuilder().putNotables(profile.key(), GROWTH.defeated(before, profile, PLAYER, day)).build();
+        }
+        return ledger.toBuilder().putNotables(profile.key(), GROWTH.prevailed(before, PLAYER, day)).build();
+    }
+
+    @Test
+    public void replayingTheSameScheduleGivesIdenticalBytes() {
+        NotableProfile profile = swordsman();
+        List<long[]> bouts = List.of(new long[] {3, 1}, new long[] {40, 0}, new long[] {41, 1});
+
+        byte[] first = NotableLedgers.encode(play(profile, bouts, 365, 1));
+        byte[] second = NotableLedgers.encode(play(profile, bouts, 365, 1));
+
+        assertArrayEquals(first, second);
+        assertEquals(NotableLedgers.decode(first), play(profile, bouts, 365, 1));
+    }
+
+    @Test
+    public void unknownNotablesSurviveARoundTripUntouched() {
+        NotableProfile profile = swordsman();
+        Ledger ledger = NotableLedgers.settle(NotableLedgers.empty(), GROWTH, profile, 0);
+        Notable stranger = Notable.newBuilder().setFoundedDay(7).setRenown(9).build();
+        Ledger withStranger = ledger.toBuilder().putNotables("unloaded_addon:someone", stranger).build();
+
+        Ledger later = NotableLedgers.settle(withStranger, GROWTH, profile, 100);
+        Ledger read = NotableLedgers.decode(NotableLedgers.encode(later));
+
+        assertEquals(stranger, read.getNotablesOrThrow("unloaded_addon:someone"));
+        assertSame("结到同一天不改账本对象", later, NotableLedgers.settle(later, GROWTH, profile, 100));
+    }
+
+    @Test
+    public void aThousandNotablesSettleAYearWithinBudget() {
+        // 实测关：1,000 人各从建档跳 365 日，中间各败一次。量本线程的 CPU 时间，取预热以后最快的一轮：
+        // 量的是结算本身，不是即时编译，也不是同机别的进程抢走的时间。
+        var profiles = new ArrayList<NotableProfile>();
+        Random random = new Random(7);
+        for (int index = 0; index < PERF_PEOPLE; index++) {
+            profiles.add(randomProfile(random, "p" + index));
+        }
+        ThreadMXBean clock = ManagementFactory.getThreadMXBean();
+        long best = Long.MAX_VALUE;
+        for (int round = 0; round < PERF_ROUNDS; round++) {
+            var beaten = new ArrayList<Notable>();
+            for (NotableProfile profile : profiles) {
+                beaten.add(GROWTH.defeated(GROWTH.found(profile, 0), profile, PLAYER, 0));
+            }
+            long started = clock.getCurrentThreadCpuTime();
+            for (int index = 0; index < PERF_PEOPLE; index++) {
+                GROWTH.settle(beaten.get(index), profiles.get(index), PERF_DAYS);
+            }
+            best = Math.min(best, clock.getCurrentThreadCpuTime() - started);
+        }
+        long micros = best / 1_000;
+        System.out.println("NOTABLES_PERF people=" + PERF_PEOPLE + " days=" + PERF_DAYS + " cpu_micros=" + micros);
+        assertTrue("1,000 人跳 365 日用了 " + micros + " 微秒 CPU，超过 50 毫秒的预算", micros < PERF_BUDGET_MICROS);
+    }
+}

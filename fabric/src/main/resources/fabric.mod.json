@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_notables",
+  "version": "${version}",
+  "name": "Kizuna's Meridian Notables",
+  "contact": {
+    "homepage": "https://github.com/Kizunad/Kizuna-Meridian-Notables-Addon",
+    "sources": "https://github.com/Kizunad/Kizuna-Meridian-Notables-Addon",
+    "issues": "https://github.com/Kizunad/Kizuna-Meridian-Notables-Addon/issues"
+  },
+  "description": "The world's named figures keep growing by the world clock, whether or not anyone is watching.\n世上有名有姓的人物按世界日持续成长，有没有人在场都一样。",
+  "authors": ["Kizunad"],
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.kizuna.meridian.notables.fabric.NotablesFabric"]
+  },
+  "depends": {
+    "java": ">=25",
+    "minecraft": "26.2",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "meridian_framework": "*",
+    "meridian_technique": "*"
+  }
+}
