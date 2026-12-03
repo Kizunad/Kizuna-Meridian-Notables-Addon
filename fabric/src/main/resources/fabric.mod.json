@@ -3,6 +3,7 @@
   "id": "meridian_notables",
   "version": "${version}",
   "name": "Kizuna's Meridian Notables",
+  "icon": "assets/meridian_notables/icon.png",
   "contact": {
     "homepage": "https://github.com/Kizunad/Kizuna-Meridian-Notables-Addon",
     "sources": "https://github.com/Kizunad/Kizuna-Meridian-Notables-Addon",
