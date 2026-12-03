@@ -44,7 +44,7 @@ final class NotableLedger extends SavedData {
     }
 
     private ByteBuffer encoded() {
-        return ByteBuffer.wrap(NotableLedgers.encode(NotableLedgers.empty()));
+        return ByteBuffer.wrap(NotableLedgers.encode(ledger));
     }
 
     private static NotableLedger decoded(ByteBuffer buffer) {
@@ -75,7 +75,7 @@ final class NotableLedger extends SavedData {
             pending.addAll(Notables.keys());
             queuedDay = today;
         }
-        int limit = Integer.MAX_VALUE;
+        int limit = NotablesFabric.settings().settlesPerTick();
         for (int settled = 0; settled < limit && !pending.isEmpty(); settled++) {
             Notables.profile(pending.poll()).ifPresent(profile -> settle(profile, today));
         }

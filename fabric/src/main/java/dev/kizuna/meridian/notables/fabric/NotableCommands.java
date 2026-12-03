@@ -72,7 +72,7 @@ final class NotableCommands {
     private static int advance(CommandContext<CommandSourceStack> command) {
         CommandSourceStack source = command.getSource();
         MinecraftServer server = source.getServer();
-        NotableLedger.get(server).advance(IntegerArgumentType.getInteger(command, DAYS) - IntegerArgumentType.getInteger(command, DAYS));
+        NotableLedger.get(server).advance(IntegerArgumentType.getInteger(command, DAYS));
         long today = Notables.today(server);
         source.sendSuccess(() -> Component.translatable(PREFIX + "advance", today), true /* broadcastToOps */);
         return 1;

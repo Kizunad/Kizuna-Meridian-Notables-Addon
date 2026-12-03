@@ -25,7 +25,7 @@ public final class NotableLedgers {
      */
     public static Ledger settle(Ledger ledger, NotableGrowth growth, NotableProfile profile, long today) {
         if (!ledger.containsNotables(profile.key())) {
-            return ledger.toBuilder().putNotables(profile.key(), growth.settle(growth.found(profile, 0), profile, today)).build();
+            return ledger.toBuilder().putNotables(profile.key(), growth.found(profile, today)).build();
         }
         Notable before = ledger.getNotablesOrThrow(profile.key());
         Notable after = growth.settle(before, profile, today);
