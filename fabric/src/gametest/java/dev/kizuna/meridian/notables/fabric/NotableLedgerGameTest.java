@@ -3,7 +3,10 @@ package dev.kizuna.meridian.notables.fabric;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Ledger;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Notable;
+import dev.kizuna.meridian.notables.server.NotableLedgers;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -11,6 +14,7 @@ import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -19,7 +23,8 @@ import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionSet;
 
 /**
- * 世界账本整条链：换日以后自己结算、每 tick 结算有上限、世界过了许多日才登记的人不补算、存档编解码、调试指令。
+ * 世界账本整条链：换日以后自己结算、每 tick 结算有上限、世界过了许多日才登记的人不补算、存档编解码、
+ * 读不出来的账本原样封存不被空账本覆盖、调试指令。
  *
  * <p>账本和世界日是整个服务器共用的，会拨日子的用例各占一个批次环境，依次跑，互不打扰；
  * 断言都从用例开始那一刻的读数起算，不假定别的用例拨过几日。</p>
@@ -123,6 +128,36 @@ public final class NotableLedgerGameTest {
             context.assertTrue(read.recorded(key).equals(ledger.recorded(key)), "读回的记录不一样：" + key);
         }
         context.assertTrue(read.today(server) == ledger.today(server), "调试偏移没有读回");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void anUnreadableLedgerIsKeptByteForByteAndRefusesToRun(GameTestHelper context) {
+        // 存档里的账本读不出来：一种是字节坏了，一种是版本比本模组新（新版本开过的世界拿回旧版本开）。
+        // 都不能变成一份空账本：读进来是封存的，再存盘时写出的和读到的逐字节相同，谁来用都被拒绝、原因里指到存档文件。
+        MinecraftServer server = context.getLevel().getServer();
+        byte[] broken = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF};
+        Notable walker = Notables.view(server, NotableTestProfiles.WALKER).orElseThrow();
+        byte[] newer = Ledger.newBuilder().setSchema(NotableLedgers.SCHEMA + 1).setDebugDayOffset(ROLLOVER_DAYS)
+                .putNotables(NotableTestProfiles.WALKER, walker).build().toByteArray();
+        for (byte[] bytes : List.of(broken, newer)) {
+            CompoundTag saved = (CompoundTag) NotableLedger.CODEC.encodeStart(NbtOps.INSTANCE,
+                    NotableLedger.get(server)).getOrThrow();
+            saved.putByteArray("ledger", bytes);
+            NotableLedger read = NotableLedger.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+            context.assertTrue(read.sealed(), "读不出来的账本没有封存");
+            Tag written = NotableLedger.CODEC.encodeStart(NbtOps.INSTANCE, read).getOrThrow();
+            context.assertTrue(written.equals(saved), "封存的账本再存盘时写出的和读到的不一样，原档会被改写");
+            try {
+                read.today(server);
+            } catch (IllegalStateException refused) {
+                context.assertTrue(String.valueOf(refused.getMessage()).contains("data/meridian_notables/ledger.dat"),
+                        "拒绝的原因里没有指到存档文件：" + refused.getMessage());
+                continue;
+            }
+            throw context.assertionException(Component.literal("封存的账本还能接着用"));
+        }
+        context.assertTrue(!NotableLedger.get(server).sealed(), "好好的账本被当成了封存的");
         context.succeed();
     }
 

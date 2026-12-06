@@ -5,6 +5,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Ledger;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Notable;
 import java.io.IOException;
+import java.util.Map;
 
 /** 世界账本的读写与逐人结算：只算消息，不碰世界。 */
 public final class NotableLedgers {
@@ -33,6 +34,23 @@ public final class NotableLedgers {
             return ledger;
         }
         return ledger.toBuilder().putNotables(profile.key(), after).build();
+    }
+
+    /**
+     * 把这位人物身体上练出来的经验读回账本（见 {@link NotableGrowth#practiced}）；账本里没有他或没有变化时返回同一个账本对象。
+     * 先结算到当天再调。
+     */
+    public static Ledger practiced(Ledger ledger, NotableGrowth growth, String key, Map<String, Long> observed,
+                                   long day) {
+        if (!ledger.containsNotables(key)) {
+            return ledger;
+        }
+        Notable before = ledger.getNotablesOrThrow(key);
+        Notable after = growth.practiced(before, observed, day);
+        if (after == before) {
+            return ledger;
+        }
+        return ledger.toBuilder().putNotables(key, after).build();
     }
 
     /** 按键排序写出：同一份账本每次写出的字节都相同。 */

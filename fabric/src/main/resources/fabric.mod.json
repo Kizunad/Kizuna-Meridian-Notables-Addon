@@ -22,6 +22,8 @@
     "fabricloader": ">=0.20.1",
     "fabric-api": "*",
     "meridian_framework": "*",
-    "meridian_technique": "*"
+    "meridian_technique": "*",
+    "meridian_humanoid_host": "*",
+    "meridian_vanilla_damage": "*"
   }
 }

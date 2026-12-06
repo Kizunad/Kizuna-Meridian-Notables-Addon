@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Event;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Ledger;
@@ -180,6 +181,64 @@ public class NotableGrowthTest {
         assertEquals(5_000, old.getArmGrowth());
         assertEquals(5_000, old.getLegGrowth());
         assertSame("已经结到的日子再结一次原样返回", old, GROWTH.settle(old, profile, 5_000));
+    }
+
+    @Test
+    public void practiceReadBackFromTheBodyOnlyRaisesKnownForms() {
+        // 身体上直刺练到 4,300（过了满级门槛）、回撩比账本低、还多一式账本里没有的：只有直刺升，封在 4,200。
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 0);
+        Notable practiced = GROWTH.practiced(founded, Map.of(THRUST, 4_300L, LIFT, 900L, "test:other", 4_200L), 7);
+
+        assertEquals(4_200, practiced.getFormsOrThrow(THRUST));
+        assertEquals(2_100, practiced.getFormsOrThrow(LIFT));
+        assertFalse("账本里没有的式不该读进来", practiced.containsForms("test:other"));
+        assertEquals("四级到五级升了一级，名望加一", 1, practiced.getRenown());
+        Event risen = practiced.getEvents(practiced.getEventsCount() - 1);
+        assertEquals(Event.Kind.LEVEL_UP, risen.getKind());
+        assertEquals(THRUST, risen.getSubject());
+        assertEquals(5, risen.getValue());
+        assertEquals(7, risen.getDay());
+        assertEquals(Map.of(LIFT, 4, THRUST, 5), GROWTH.levels(practiced));
+        assertSame("身体没有更高的式时原样返回", practiced, GROWTH.practiced(practiced, Map.of(THRUST, 4_200L), 8));
+    }
+
+    @Test
+    public void practiceWithinTheSameLevelRaisesExperienceWithoutAnEvent() {
+        Notable founded = GROWTH.found(swordsman(), 0);
+        Notable practiced = GROWTH.practiced(founded, Map.of(LIFT, 2_500L), 3);
+
+        assertEquals(2_500, practiced.getFormsOrThrow(LIFT));
+        assertEquals(founded.getEventsCount(), practiced.getEventsCount());
+        assertEquals(0, practiced.getRenown());
+    }
+
+    @Test
+    public void ledgerReadBackKeepsTheSameObjectWhenNothingRose() {
+        NotableProfile profile = swordsman();
+        Ledger ledger = NotableLedgers.settle(NotableLedgers.empty(), GROWTH, profile, 0);
+
+        assertSame(ledger, NotableLedgers.practiced(ledger, GROWTH, profile.key(), Map.of(THRUST, 100L), 0));
+        assertSame("账本里没有这位人物", ledger, NotableLedgers.practiced(ledger, GROWTH, "nobody", Map.of(), 0));
+        Ledger raised = NotableLedgers.practiced(ledger, GROWTH, profile.key(), Map.of(THRUST, 3_000L), 0);
+        assertEquals(3_000, raised.getNotablesOrThrow(profile.key()).getFormsOrThrow(THRUST));
+    }
+
+    @Test
+    public void startingLevelsOffTheScaleAreRefusedByName() {
+        // 等级表是一到五级：零级和六级的起点都拒绝，报错里有人物键和式；合规的档案放行。
+        GROWTH.check(swordsman());
+        for (int level : new int[] {0, 6}) {
+            var profile = new NotableProfile("stranger", NotableProfile.STEADY, Temperament.YIELDING,
+                    Map.of(THRUST, level), List.of());
+            try {
+                GROWTH.check(profile);
+                fail("起点等级 " + level + " 没有被拒绝");
+            } catch (IllegalArgumentException refused) {
+                assertTrue(refused.getMessage(), refused.getMessage().contains("stranger"));
+                assertTrue(refused.getMessage(), refused.getMessage().contains(THRUST));
+            }
+        }
     }
 
     @Test

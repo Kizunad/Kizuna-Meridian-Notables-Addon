@@ -29,3 +29,5 @@ defeat_favor = 5
 events_kept = 64
 # 换日以后每 tick 最多结算多少位人物。
 settles_per_tick = 16
+# 人物在场时，每隔多少 tick 把身体上实战练出来的经验读回账本（只升不降）。
+read_back_ticks = 200

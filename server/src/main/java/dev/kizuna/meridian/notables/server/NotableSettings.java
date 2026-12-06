@@ -9,9 +9,12 @@ import java.util.Set;
 import org.tomlj.Toml;
 import org.tomlj.TomlParseResult;
 
-/** meridian-notables.toml：心境的长短与快慢、学新式的门槛、训练成长的上限、名声与好感的增减、每 tick 结算几人。 */
+/**
+ * meridian-notables.toml：心境的长短与快慢、学新式的门槛、训练成长的上限、名声与好感的增减、每 tick 结算几人、
+ * 在场的人物隔多少 tick 把身体上练出来的经验读回账本。
+ */
 public record NotableSettings(Mood mood, Study study, Standing standing, int growthCap, int eventsKept,
-                              int settlesPerTick) {
+                              int settlesPerTick, int readBackTicks) {
     public static final String DEFAULT_RESOURCE = "/meridian-notables.toml";
     public static final int PERCENT = 100;
     private static final int MAX_DAYS = 10_000;
@@ -21,9 +24,11 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
     private static final int MAX_BASIS_POINTS = 10_000;
     private static final int MAX_FAVOR = 100;
     private static final int MAX_EVENTS = 1_024;
+    private static final int MAX_TICKS = 72_000;
     private static final Set<String> KEYS = Set.of("rest_days", "spur_days", "spur_rate", "content_days",
             "content_rate", "side_share", "study_gate_level", "study_cost", "growth_cap", "level_renown",
-            "learned_renown", "defeat_renown", "victory_renown", "defeat_favor", "events_kept", "settles_per_tick");
+            "learned_renown", "defeat_renown", "victory_renown", "defeat_favor", "events_kept", "settles_per_tick",
+            "read_back_ticks");
 
     /** 养伤、知耻、得意各几日，知耻与得意期间按常态的百分之几成长。 */
     public record Mood(int restDays, int spurDays, int spurRate, int contentDays, int contentRate) { }
@@ -86,7 +91,8 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
                 whole(config, "victory_renown", -MAX_POINTS, MAX_POINTS),
                 whole(config, "defeat_favor", 0, MAX_FAVOR));
         return new NotableSettings(mood, study, standing, whole(config, "growth_cap", 0, MAX_BASIS_POINTS),
-                whole(config, "events_kept", 1, MAX_EVENTS), whole(config, "settles_per_tick", 1, MAX_POINTS));
+                whole(config, "events_kept", 1, MAX_EVENTS), whole(config, "settles_per_tick", 1, MAX_POINTS),
+                whole(config, "read_back_ticks", 1, MAX_TICKS));
     }
 
     private static int whole(TomlParseResult config, String key, int minimum, int maximum) {

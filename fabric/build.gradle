@@ -18,8 +18,14 @@ dependencies {
     include project(':shared')
     // /meridian 指令注册点来自必装的 Framework；开发运行由完整装配按同一组件装入。
     compileOnly('dev.kizuna.meridian:fabric') { transitive = false }
-    // 逐式五级的门槛表归功法库，这里只读它的公开常量。
-    compileOnly files(kizunaWorkspace.artifact('technique', 'server', false))
+    // 逐式五级的门槛表归功法库；落到身体时走它的学式、定等级入口，读回时解它存在身体里的进度。
+    compileOnly files(kizunaWorkspace.artifact('technique', 'server', false),
+            kizunaWorkspace.artifact('technique', 'shared', false),
+            kizunaWorkspace.artifact('technique', 'fabric', false))
+    // 两臂两腿的训练成长走生人的公开入口；读身体走原版伤害的不建身读法，快照用 Framework 的身体协议解。
+    compileOnly files(kizunaWorkspace.artifact('humanoid-threatening', 'fabric', false),
+            kizunaWorkspace.artifact('vanilla-damage', 'fabric', false),
+            kizunaWorkspace.artifact('framework', 'server', false))
     // 配置写在 TOML，安装 JAR 自带解析库；版本目录条目是 Provider，嵌套声明单独写。
     implementation libs.tomlj
     include libs.tomlj

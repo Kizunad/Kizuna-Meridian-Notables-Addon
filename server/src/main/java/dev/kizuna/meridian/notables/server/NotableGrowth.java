@@ -3,6 +3,8 @@ package dev.kizuna.meridian.notables.server;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Event;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Notable;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Relation;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * 人物按世界日成长的规则：只算消息，不碰世界，没有随机。
@@ -39,6 +41,16 @@ public final class NotableGrowth {
             }
             return side;
         }
+    }
+
+    /** 核对档案里起点式的等级都在等级表里；不在就带着人物键和式失败，免得拖到建档那一刻才出错、还看不出是谁。 */
+    public void check(NotableProfile profile) {
+        profile.startingLevels().forEach((form, level) -> {
+            if (level == null || level < 1 || level > scale.maxLevel()) {
+                throw new IllegalArgumentException("人物 " + profile.key() + " 的起点式 " + form + " 等级要在 1 到 "
+                        + scale.maxLevel() + " 之间：" + level);
+            }
+        });
     }
 
     /** 建档：起点式按档案的等级记到该级门槛，建档日之前不补算。 */
@@ -114,6 +126,40 @@ public final class NotableGrowth {
         state.putRelations(player, relation.build());
         record(state, day, Event.Kind.PREVAILED, player, 0);
         return state.build();
+    }
+
+    /**
+     * 身体上练出来的经验读回账本：只认账本里已有的式，只升不降，到满级门槛为止；跨了级照常记事、加名望。
+     * 没有一式比账本高时原样返回。先结算到当天再调。
+     */
+    public Notable practiced(Notable settled, Map<String, Long> observed, long day) {
+        Notable.Builder state = settled.toBuilder();
+        boolean raised = false;
+        for (Map.Entry<String, Long> form : new TreeMap<>(settled.getFormsMap()).entrySet()) {
+            long before = form.getValue();
+            long after = Math.min(scale.cap(), observed.getOrDefault(form.getKey(), before));
+            if (after <= before) {
+                continue;
+            }
+            raised = true;
+            state.putForms(form.getKey(), after);
+            int levels = scale.level(after) - scale.level(before);
+            if (levels > 0) {
+                state.setRenown(state.getRenown() + levels * settings.standing().levelRenown());
+                record(state, day, Event.Kind.LEVEL_UP, form.getKey(), scale.level(after));
+            }
+        }
+        if (!raised) {
+            return settled;
+        }
+        return state.build();
+    }
+
+    /** 各式此刻的等级，按式 ID 排序；落到身体时照这张表定等级。 */
+    public Map<String, Integer> levels(Notable notable) {
+        Map<String, Integer> levels = new TreeMap<>();
+        notable.getFormsMap().forEach((form, experience) -> levels.put(form, scale.level(experience)));
+        return levels;
     }
 
     /** 这一天按常态的百分之几成长：养伤不长，其次知耻，再次得意。 */

@@ -9,7 +9,8 @@
       "dev.kizuna.meridian.notables.fabric.NotableTestProfiles"
     ],
     "fabric-gametest": [
-      "dev.kizuna.meridian.notables.fabric.NotableLedgerGameTest"
+      "dev.kizuna.meridian.notables.fabric.NotableLedgerGameTest",
+      "dev.kizuna.meridian.notables.fabric.NotableBodyGameTest"
     ]
   },
   "depends": {

@@ -24,6 +24,7 @@ public class NotableSettingsTest {
         assertEquals(5_000, settings.growthCap());
         assertEquals(64, settings.eventsKept());
         assertEquals(16, settings.settlesPerTick());
+        assertEquals(200, settings.readBackTicks());
     }
 
     @Test

@@ -6,10 +6,11 @@ import dev.kizuna.meridian.notables.server.PracticeScale;
 import dev.kizuna.meridian.technique.server.TechniquePractice;
 import java.util.ArrayList;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 
-/** 江湖人物的服务端接线：配置、等级表、每 tick 的结算和调试指令。 */
+/** 江湖人物的服务端接线：配置、等级表、每 tick 的结算、定时从在场的身体读回和调试指令。 */
 public final class NotablesFabric implements ModInitializer {
     private static NotableSettings settings;
     private static PracticeScale scale;
@@ -23,7 +24,13 @@ public final class NotablesFabric implements ModInitializer {
         scale = practiceScale();
         growth = new NotableGrowth(settings, scale);
         NotableCommands.register();
-        ServerTickEvents.END_SERVER_TICK.register(server -> NotableLedger.get(server).tick(server));
+        // 先于本模组初始化登记的档案，那时还没有等级表：进世界之前在这里补核一遍，报错里带人物键。
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> Notables.keys().forEach(
+                key -> Notables.profile(key).ifPresent(growth::check)));
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            NotableLedger.get(server).tick(server);
+            NotableBodies.tick(server);
+        });
     }
 
     private static PracticeScale practiceScale() {
