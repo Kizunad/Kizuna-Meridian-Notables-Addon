@@ -5,5 +5,7 @@
   "commands.meridian_notables.show.growth": "  Training growth (basis points): arms %s, legs %s",
   "commands.meridian_notables.show.form": "  %s: level %s, experience %s",
   "commands.meridian_notables.show.studying": "  Studying %s, insight %s",
-  "commands.meridian_notables.advance": "World day moved to day %s"
+  "commands.meridian_notables.advance": "World day moved to day %s",
+  "commands.meridian_notables.heal": "%s is no longer recovering as of today",
+  "commands.meridian_notables.forget": "Cleared the ledger record of %s; it will be founded again from the profile at the next settlement"
 }

@@ -59,6 +59,7 @@ public final class NotableGrowth {
         state.setFoundedDay(day);
         state.setSettledDay(day);
         state.setRestingThrough(day - 1);
+        state.setRestSparedThrough(day - 1);
         state.setSpurredThrough(day - 1);
         state.setContentThrough(day - 1);
         profile.startingLevels().forEach((form, level) -> state.putForms(form, scale.threshold(level)));
@@ -244,12 +245,34 @@ public final class NotableGrowth {
         return NotableMood.NORMAL;
     }
 
+    /** 这一天算起还要养几日伤（含当天）；不在养伤是 0。养伤的人不接比试，问的一方拿它说「大概还要几日」。 */
+    public int restingLeft(Notable notable, long day) {
+        return (int) Math.max(0, notable.getRestingThrough() - day + 1);
+    }
+
+    /**
+     * 调试和救场：这一天起他不再养伤，也不留「伤刚好不再养」的那几日，下一次出事照常养。
+     * 知耻、得意的截止日和别的账都不动。先结算到当天再调。
+     */
+    public Notable healed(Notable settled, long day) {
+        Notable.Builder state = settled.toBuilder();
+        state.setRestingThrough(Math.min(settled.getRestingThrough(), day - 1));
+        state.setRestSparedThrough(Math.min(settled.getRestSparedThrough(), day - 1));
+        return state.build();
+    }
+
     private void humble(Notable.Builder state, long day) {
         // 败了或被打死：从当天起养伤，期满转知耻，原来的得意就此了结。配置成 0 日的那一段直接跳过。
+        // 养伤有头：正养着的时候再出事，截止日不往后延；伤好以后的头几日再出事不再养伤，直接知耻。
         NotableSettings.Mood mood = settings.mood();
-        long restingThrough = through(day, mood.restDays());
-        state.setRestingThrough(restingThrough);
-        state.setSpurredThrough(through(Math.max(day, restingThrough), mood.spurDays()));
+        boolean resting = day <= state.getRestingThrough();
+        boolean spared = day <= state.getRestSparedThrough();
+        if (!resting && !spared && mood.restDays() > 0) {
+            long restingThrough = through(day, mood.restDays());
+            state.setRestingThrough(restingThrough);
+            state.setRestSparedThrough(restingThrough + mood.restGapDays());
+        }
+        state.setSpurredThrough(through(Math.max(day, state.getRestingThrough()), mood.spurDays()));
         state.setContentThrough(day - 1);
     }
 

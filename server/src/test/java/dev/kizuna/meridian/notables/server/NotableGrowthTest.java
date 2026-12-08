@@ -194,6 +194,66 @@ public class NotableGrowthTest {
     }
 
     @Test
+    public void aRestHasAnEndHoweverOftenHeIsBroughtDown() {
+        // 第 5 日败：养伤到第 7 日。养伤期间（第 6 日）又被打死：照样记仇，截止日不往后延。
+        NotableProfile profile = swordsman();
+        Notable beaten = GROWTH.defeated(GROWTH.found(profile, 5), profile, PLAYER, 5);
+        assertEquals(3, GROWTH.restingLeft(beaten, 5));
+        assertEquals(1, GROWTH.restingLeft(beaten, 7));
+        assertEquals(0, GROWTH.restingLeft(beaten, 8));
+        Notable again = GROWTH.slain(GROWTH.settle(beaten, profile, 6), OTHER, 6);
+        assertTrue("养伤期间被打死没有记仇", again.getRelationsOrThrow(OTHER).getGrudge());
+        assertEquals("养伤期间再出事把养伤往后延了", 2, GROWTH.restingLeft(again, 6));
+        assertEquals(NotableMood.RESTING, GROWTH.mood(again, 7));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(again, 8));
+
+        // 伤好后的头一日（第 8 日）再败：不再养伤，直接知耻，这一天和往后都接得了比试。
+        Notable spared = GROWTH.defeated(GROWTH.settle(again, profile, 8), profile, OTHER, 8);
+        assertEquals(1, spared.getRelationsOrThrow(OTHER).getPlayerWins());
+        assertEquals("伤好后的头一日再败又养上了", 0, GROWTH.restingLeft(spared, 8));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(spared, 8));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(spared, 38));
+        assertEquals(NotableMood.NORMAL, GROWTH.mood(spared, 39));
+
+        // 过了这一日（第 9 日）再败：重新养伤，到第 11 日。
+        Notable rested = GROWTH.defeated(GROWTH.settle(spared, profile, 9), profile, PLAYER, 9);
+        assertEquals(3, GROWTH.restingLeft(rested, 9));
+        assertEquals(NotableMood.RESTING, GROWTH.mood(rested, 11));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(rested, 12));
+    }
+
+    @Test
+    public void healingEndsTheRestAtOnceAndLeavesNoGap() {
+        // 第 5 日败、当天治好：当天就不在养伤，知耻照旧；当天再败照常养（不留「伤刚好不再养」的那几日）。
+        NotableProfile profile = swordsman();
+        Notable beaten = GROWTH.defeated(GROWTH.found(profile, 5), profile, PLAYER, 5);
+        Notable healed = GROWTH.healed(beaten, 5);
+        assertEquals(0, GROWTH.restingLeft(healed, 5));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(healed, 5));
+        assertEquals(beaten.getRelationsMap(), healed.getRelationsMap());
+        assertEquals(beaten.getEventsList(), healed.getEventsList());
+        assertEquals(3, GROWTH.restingLeft(GROWTH.defeated(healed, profile, OTHER, 5), 5));
+        // 没在养伤的人治一下，什么都不变。
+        Notable founded = GROWTH.found(profile, 5);
+        assertEquals(founded, GROWTH.healed(founded, 5));
+    }
+
+    @Test
+    public void theGapAfterARestIsConfigured() {
+        // 伤好以后 3 日内不再养伤：第 0 日败，养到第 2 日；第 3、4、5 日再出事都不养，第 6 日才又养。
+        var wide = new NotableGrowth(NotableSettings.parse(defaultsText().replace("rest_gap_days = 1",
+                "rest_gap_days = 3")), SCALE);
+        NotableProfile profile = swordsman();
+        Notable state = wide.defeated(wide.found(profile, 0), profile, PLAYER, 0);
+        for (long day = 3; day <= 5; day++) {
+            state = wide.slain(wide.settle(state, profile, day), PLAYER, day);
+            assertEquals("第 " + day + " 日还在不养伤的几日里", 0, wide.restingLeft(state, day));
+        }
+        state = wide.slain(wide.settle(state, profile, 6), PLAYER, 6);
+        assertEquals(3, wide.restingLeft(state, 6));
+    }
+
+    @Test
     public void beingSlainMarksAGrudgeAndRestsThenSpursLikeADefeat() {
         NotableProfile profile = swordsman();
         Notable founded = GROWTH.found(profile, 0);

@@ -19,6 +19,8 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
     public static final String DEFAULT_RESOURCE = "/meridian-notables.toml";
     public static final int PERCENT = 100;
     private static final int MAX_DAYS = 10_000;
+    /** 一段养伤最长几日：养伤的人不接比试，拖太久会把靠他推进的事卡住。 */
+    public static final int REST_LIMIT = 7;
     private static final int MAX_RATE = 1_000;
     private static final int MAX_LEVEL = 64;
     private static final int MAX_POINTS = 1_000_000;
@@ -26,14 +28,14 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
     private static final int MAX_FAVOR = 100;
     private static final int MAX_EVENTS = 1_024;
     private static final int MAX_TICKS = 72_000;
-    private static final Set<String> KEYS = Set.of("rest_days", "spur_days", "spur_rate", "content_days",
-            "content_rate", "side_share", "study_gate_level", "study_cost", "growth_cap", "grade_growth_step",
+    private static final Set<String> KEYS = Set.of("rest_days", "rest_gap_days", "spur_days", "spur_rate",
+            "content_days", "content_rate", "side_share", "study_gate_level", "study_cost", "growth_cap", "grade_growth_step",
             "level_renown",
             "learned_renown", "defeat_renown", "victory_renown", "defeat_favor", "disrupt_favor", "slain_favor",
             "events_kept", "settles_per_tick", "read_back_ticks");
 
-    /** 养伤、知耻、得意各几日，知耻与得意期间按常态的百分之几成长。 */
-    public record Mood(int restDays, int spurDays, int spurRate, int contentDays, int contentRate) { }
+    /** 养伤、知耻、得意各几日，知耻与得意期间按常态的百分之几成长；伤好以后几日内再出事不再养伤。 */
+    public record Mood(int restDays, int restGapDays, int spurDays, int spurRate, int contentDays, int contentRate) { }
 
     /** 其余已学式得主练式的百分之几；最高的式到第几级才学新式；学成要多少领悟点。 */
     public record Study(int sideShare, int gateLevel, int cost) { }
@@ -83,7 +85,8 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
                 throw new IllegalArgumentException("江湖人物配置里有不认识的键：" + key);
             }
         }
-        var mood = new Mood(whole(config, "rest_days", 0, MAX_DAYS), whole(config, "spur_days", 0, MAX_DAYS),
+        var mood = new Mood(whole(config, "rest_days", 0, REST_LIMIT), whole(config, "rest_gap_days", 1, MAX_DAYS),
+                whole(config, "spur_days", 0, MAX_DAYS),
                 whole(config, "spur_rate", 0, MAX_RATE), whole(config, "content_days", 0, MAX_DAYS),
                 whole(config, "content_rate", 0, MAX_RATE));
         var study = new Study(whole(config, "side_share", 0, PERCENT), whole(config, "study_gate_level", 1, MAX_LEVEL),

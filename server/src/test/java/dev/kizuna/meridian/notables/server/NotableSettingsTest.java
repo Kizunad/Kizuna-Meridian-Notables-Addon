@@ -18,7 +18,7 @@ public class NotableSettingsTest {
     public void bundledDefaultsAreTheDocumentedNumbers() {
         NotableSettings settings = NotableSettings.defaults();
 
-        assertEquals(new NotableSettings.Mood(2, 30, 200, 10, 50), settings.mood());
+        assertEquals(new NotableSettings.Mood(2, 1, 30, 200, 10, 50), settings.mood());
         assertEquals(new NotableSettings.Study(50, 4, 300), settings.study());
         assertEquals(new NotableSettings.Standing(1, 2, -1, 2, 5, 20, 40), settings.standing());
         assertEquals(5_000, settings.growthCap());
@@ -44,6 +44,12 @@ public class NotableSettingsTest {
         String defaults = bundled();
 
         assertThrows(IllegalArgumentException.class, () -> NotableSettings.parse(defaults + "\nspur_rat = 3\n"));
+        // 养伤的人不接比试：一段养伤最多 7 日，伤好以后至少留 1 日不再养伤。
+        assertEquals(7, NotableSettings.parse(defaults.replace("rest_days = 2", "rest_days = 7")).mood().restDays());
+        assertThrows(IllegalArgumentException.class,
+                () -> NotableSettings.parse(defaults.replace("rest_days = 2", "rest_days = 8")));
+        assertThrows(IllegalArgumentException.class,
+                () -> NotableSettings.parse(defaults.replace("rest_gap_days = 1", "rest_gap_days = 0")));
         assertThrows(IllegalArgumentException.class,
                 () -> NotableSettings.parse(defaults.replace("study_cost = 300", "")));
         assertThrows(IllegalArgumentException.class,

@@ -70,6 +70,15 @@ public final class Notables {
     }
 
     /**
+     * 这位人物从今天算起还要养几日伤（含今天），不在养伤是 0；没登记过的键为空。
+     * 养伤的人不接比试：内容附属在约战入口拿它回绝，也拿它告诉玩家大概还要等几日。
+     */
+    public static Optional<Integer> restingLeft(MinecraftServer server, String key) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return view(server, key).map(notable -> growth.restingLeft(notable, today(server)));
+    }
+
+    /**
      * 这位人物的成长等级：建档以来各式多出来的级数，加上训练成长折成的级数，只增不减、不封顶。
      * 内容附属拿它查自己的表（查表的一方封顶）。没登记过的键为空。
      */
@@ -121,6 +130,24 @@ public final class Notables {
         NotableGrowth growth = NotablesFabric.growth();
         return happened(server, key,
                 profile -> (notable, day) -> growth.befriended(notable, player.toString(), favor, day));
+    }
+
+    /** 调试指令用：他今天起不再养伤，下一次出事照常养。键没登记过返回 false。 */
+    static boolean healed(MinecraftServer server, String key) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return happened(server, key, profile -> growth::healed);
+    }
+
+    /**
+     * 调试指令用：把他的账本记录整条清掉（各式经验、训练成长、心境、名声、和各人的交情、近事），下次结算时照档案从当天重新建档。
+     * 在场的身体不动：身上已有的等级不降，身体再有变化时读回，身上的经验会记进新档。键没登记过返回 false。
+     */
+    static boolean forgot(MinecraftServer server, String key) {
+        if (profile(key).isEmpty()) {
+            return false;
+        }
+        NotableLedger.get(server).forgotten(key);
+        return true;
     }
 
     private static boolean happened(MinecraftServer server, String key,

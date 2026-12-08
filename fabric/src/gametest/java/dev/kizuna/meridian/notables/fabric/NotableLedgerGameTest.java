@@ -9,6 +9,7 @@ import dev.kizuna.meridian.notables.server.NotableLedgers;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -170,7 +171,7 @@ public final class NotableLedgerGameTest {
         CommandSourceStack player = source.withPermission(PermissionSet.NO_PERMISSIONS);
         CommandSourceStack operator = source.withPermission(LevelBasedPermissionSet.GAMEMASTER);
         refused(context, dispatcher, DEBUG + "advance 1", player);
-        context.assertTrue(suggestions(dispatcher, operator, DEBUG).containsAll(Set.of("show", "advance")),
+        context.assertTrue(suggestions(dispatcher, operator, DEBUG).containsAll(Set.of("show", "advance", "heal", "forget")),
                 "调试指令的字面量没有补全");
         context.assertTrue(suggestions(dispatcher, operator, DEBUG + "show ").contains(NotableTestProfiles.WALKER),
                 "show 后面没有补全人物键");
@@ -183,6 +184,27 @@ public final class NotableLedgerGameTest {
             long settled = settledDay(NotableLedger.get(server), NotableTestProfiles.WALKER);
             context.assertTrue(settled == before + COMMAND_DAYS, "show 没有把人结到今天：" + settled);
             context.assertTrue(dispatcher.execute(DEBUG + "show nobody", operator) == 0, "show 没登记的键应当失败");
+            // heal：败了一场正养着的人，治过以后今天就不在养伤；没登记的键失败。用人群里的一位，不碰别的用例看的人。
+            String mended = NotableTestProfiles.CROWD_PREFIX + 0;
+            context.assertTrue(Notables.defeated(server, mended, UUID.randomUUID()), "败场没记上");
+            context.assertTrue(Notables.restingLeft(server, mended).orElse(0) > 0, "败了没进养伤");
+            context.assertTrue(dispatcher.execute(DEBUG + "heal " + mended, operator) == 1, "heal 没成");
+            context.assertTrue(Notables.restingLeft(server, mended).equals(Optional.of(0)), "heal 以后还在养伤");
+            context.assertTrue(dispatcher.execute(DEBUG + "heal nobody", operator) == 0, "heal 没登记的键应当失败");
+            // forget：记了一场败的人，清掉以后账本里没有他；再看时照档案从今天重新建档，败场、养伤、名声都不在了。
+            String erased = NotableTestProfiles.CROWD_PREFIX + 1;
+            context.assertTrue(Notables.defeated(server, erased, UUID.randomUUID()), "败场没记上");
+            context.assertTrue(!Notables.recent(server, erased, COMMAND_DAYS).isEmpty(), "败场没进近事");
+            context.assertTrue(dispatcher.execute(DEBUG + "forget " + erased, operator) == 1, "forget 没成");
+            context.assertTrue(NotableLedger.get(server).recorded(erased).isEmpty(), "forget 以后账本里还有他");
+            Notable founded = Notables.view(server, erased).orElseThrow();
+            context.assertTrue(founded.getFoundedDay() == Notables.today(server), "重新建档不在今天："
+                    + founded.getFoundedDay());
+            context.assertTrue(founded.getRenown() == 0, "重新建档的名声没有从零起：" + founded.getRenown());
+            context.assertTrue(Notables.recent(server, erased, COMMAND_DAYS).isEmpty(), "重新建档以后还带着旧事");
+            context.assertTrue(Notables.restingLeft(server, erased).equals(Optional.of(0)), "重新建档以后还在养伤");
+            context.assertTrue(dispatcher.execute(DEBUG + "forget " + erased, operator) == 1, "forget 刚建档的人没成");
+            context.assertTrue(dispatcher.execute(DEBUG + "forget nobody", operator) == 0, "forget 没登记的键应当失败");
         } catch (CommandSyntaxException failure) {
             throw context.assertionException(Component.literal("调试指令解析失败：" + failure.getMessage()));
         }

@@ -5,5 +5,7 @@
   "commands.meridian_notables.show.growth": "  训练成长（万分比）：臂 %s，腿 %s",
   "commands.meridian_notables.show.form": "  %s：%s 级，经验 %s",
   "commands.meridian_notables.show.studying": "  在学 %s，领悟点 %s",
-  "commands.meridian_notables.advance": "世界日拨到第 %s 日"
+  "commands.meridian_notables.advance": "世界日拨到第 %s 日",
+  "commands.meridian_notables.heal": "%s 今天起不再养伤",
+  "commands.meridian_notables.forget": "%s 的账本记录已清掉，下次结算时照档案重新建档"
 }

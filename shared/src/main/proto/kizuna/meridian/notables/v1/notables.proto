@@ -35,6 +35,8 @@ message Notable {
   map<string, Relation> relations = 12;
   // 最近的事，旧的在前，条数有上限。
   repeated Event events = 13;
+  // 伤好以后到哪一天（含）为止再出事不再养伤；比当天早就是眼下没有这段。
+  int64 rest_spared_through = 14;
 }
 
 message Relation {

@@ -162,6 +162,17 @@ final class NotableLedger extends SavedData {
         }
     }
 
+    /** 调试：把这位人物的记录从账本里拿掉，下次结算时照档案从当天重新建档；本来就没建档返回 false。 */
+    boolean forgotten(String key) {
+        requireReadable();
+        if (!ledger.containsNotables(key)) {
+            return false;
+        }
+        ledger = ledger.toBuilder().removeNotables(key).build();
+        setDirty();
+        return true;
+    }
+
     /** 调试：世界日往后拨这么多日，下一个 tick 起照常排队结算。 */
     void advance(long days) {
         requireReadable();
