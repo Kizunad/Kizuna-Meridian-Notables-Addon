@@ -207,7 +207,14 @@ final class NotableBodies {
 
     /** 把这具身体上各式的经验读回账本；身体还没建、或从上次读回以后没变过，就什么都不做。 */
     static void absorb(MinecraftServer server, Mob mob, NotableProfile profile) {
-        Optional<BodyMessages.BodySnapshot> body = VanillaDamageFabric.existingMobBody(mob);
+        Optional<BodyMessages.BodySnapshot> body;
+        try {
+            body = VanillaDamageFabric.existingMobBody(mob);
+        } catch (VanillaDamageFabric.BodyClaimConflict conflict) {
+            // 两家宿主认领了同一具身体：读不准是谁的经验，这只这次不读回，记一条警告，不往上抛。
+            LOGGER.warn("身体认领冲突，江湖人物 {} 这次不读回经验 {}", profile.key(), conflict.getMessage());
+            return;
+        }
         if (body.isEmpty()) {
             return;
         }

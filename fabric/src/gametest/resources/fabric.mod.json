@@ -12,6 +12,9 @@
       "dev.kizuna.meridian.notables.fabric.NotableLedgerGameTest",
       "dev.kizuna.meridian.notables.fabric.NotableBodyGameTest",
       "dev.kizuna.meridian.notables.fabric.NotableEventsGameTest"
+    ],
+    "meridian_health_host": [
+      "dev.kizuna.meridian.notables.fabric.NotableConflictHost"
     ]
   },
   "depends": {

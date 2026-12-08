@@ -170,6 +170,33 @@ public final class NotableBodyGameTest {
     }
 
     @GameTest(maxTicks = TIMEOUT, environment = BODIES)
+    public void aClaimConflictSkipsReadBackWithoutThrowing(GameTestHelper context) {
+        // 第二家宿主也认领这具身体：点名读回只放弃这一只、不抛，账本不动；撤回认领后照常读回。
+        MinecraftServer server = context.getLevel().getServer();
+        NotableProfile profile = NotableTestProfiles.fighter("conflicted", 3);
+        Notables.register(profile);
+        Villager villager = visitor(context, 1);
+        context.assertTrue(Notables.embody(villager, profile.key()), "没落成");
+        TechniqueFabric.service().setPractice(villager.getUUID(), NotableTestProfiles.CLEAVE, 5);
+        String id = villager.getStringUUID();
+        NotableConflictHost.claim(id, body(context, villager));
+        int reads;
+        try {
+            Notables.absorb(villager, profile.key());
+        } finally {
+            reads = NotableConflictHost.release(id);
+        }
+        context.assertTrue(reads > 0, "读回没有读到身体，冲突没有发生");
+        long skipped = recorded(server, profile).getFormsOrThrow(NotableTestProfiles.CLEAVE);
+        context.assertTrue(skipped == 900, "认领冲突时不该读回，账本里劈却成了 " + skipped);
+        Notables.absorb(villager, profile.key());
+        long cleave = recorded(server, profile).getFormsOrThrow(NotableTestProfiles.CLEAVE);
+        context.assertTrue(cleave == 4_200, "撤回认领后读回，账本里劈应当是 4200，实际 " + cleave);
+        villager.discard();
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = TIMEOUT, environment = BODIES)
     public void practiceOnTheBodyIsReadBackOnItsOwn(GameTestHelper context) {
         // 没有人点名：落过身体的人在场时，每隔 200 tick 自己读回一次。
         MinecraftServer server = context.getLevel().getServer();
