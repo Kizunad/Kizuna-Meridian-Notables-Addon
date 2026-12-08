@@ -58,9 +58,9 @@ public final class NotableGrowth {
         Notable.Builder state = Notable.newBuilder();
         state.setFoundedDay(day);
         state.setSettledDay(day);
-        state.setRestingThrough(day);
-        state.setSpurredThrough(day);
-        state.setContentThrough(day);
+        state.setRestingThrough(day - 1);
+        state.setSpurredThrough(day - 1);
+        state.setContentThrough(day - 1);
         profile.startingLevels().forEach((form, level) -> state.putForms(form, scale.threshold(level)));
         beginStudy(state, new PracticeSheet(state.getFormsMap()), profile);
         return state.build();
@@ -93,9 +93,7 @@ public final class NotableGrowth {
 
     /** 这一天败给了这名玩家：先养伤，期满转知耻；记这名玩家胜一场，好感按性情增减。先结算到当天再调。 */
     public Notable defeated(Notable settled, NotableProfile profile, String player, long day) {
-        NotableSettings.Mood mood = settings.mood();
         NotableSettings.Standing standing = settings.standing();
-        long restingThrough = day + mood.restDays();
         int favor = standing.defeatFavor();
         if (profile.temperament() == Temperament.GRUDGING) {
             favor = -standing.defeatFavor();
@@ -105,12 +103,55 @@ public final class NotableGrowth {
         relation.setPlayerWins(before.getPlayerWins() + 1);
         relation.setFavor(Math.clamp(before.getFavor() + favor, -FAVOR_LIMIT, FAVOR_LIMIT));
         Notable.Builder state = settled.toBuilder();
-        state.setRestingThrough(restingThrough);
-        state.setSpurredThrough(restingThrough + mood.spurDays());
-        state.setContentThrough(day);
+        humble(state, day);
         state.setRenown(settled.getRenown() + standing.defeatRenown());
         state.putRelations(player, relation.build());
         record(state, day, Event.Kind.DEFEATED, player, 0);
+        return state.build();
+    }
+
+    /**
+     * 这一天被这名玩家打死：对他结仇（立了就不撤）、好感大降，和败给玩家一样先养伤、期满转知耻。
+     * 不算一场比试，胜负场和名声不动。先结算到当天再调。
+     */
+    public Notable slain(Notable settled, String player, long day) {
+        Relation before = settled.getRelationsOrDefault(player, Relation.getDefaultInstance());
+        Relation.Builder relation = before.toBuilder();
+        relation.setGrudge(true);
+        relation.setFavor(Math.clamp(before.getFavor() - settings.standing().slainFavor(), -FAVOR_LIMIT, FAVOR_LIMIT));
+        Notable.Builder state = settled.toBuilder();
+        humble(state, day);
+        state.putRelations(player, relation.build());
+        record(state, day, Event.Kind.SLAIN, player, 0);
+        return state.build();
+    }
+
+    /** 这一天被这名玩家搅了场：对他的好感降，心境、胜负场和名声都不动。先结算到当天再调。 */
+    public Notable disrupted(Notable settled, String player, long day) {
+        Relation before = settled.getRelationsOrDefault(player, Relation.getDefaultInstance());
+        Relation.Builder relation = before.toBuilder();
+        relation.setFavor(Math.clamp(before.getFavor() - settings.standing().disruptFavor(), -FAVOR_LIMIT,
+                FAVOR_LIMIT));
+        Notable.Builder state = settled.toBuilder();
+        state.putRelations(player, relation.build());
+        record(state, day, Event.Kind.DISRUPTED, player, 0);
+        return state.build();
+    }
+
+    /**
+     * 这一天和这名玩家结交：对他的好感加 favor（内容附属按这件事的分量给，1 到好感上限），加到上限为止。
+     * 结过的仇不因此撤掉。先结算到当天再调。
+     */
+    public Notable befriended(Notable settled, String player, int favor, long day) {
+        if (favor < 1 || favor > FAVOR_LIMIT) {
+            throw new IllegalArgumentException("结交加的好感要在 1 到 " + FAVOR_LIMIT + " 之间：" + favor);
+        }
+        Relation before = settled.getRelationsOrDefault(player, Relation.getDefaultInstance());
+        Relation.Builder relation = before.toBuilder();
+        relation.setFavor(Math.clamp(before.getFavor() + favor, -FAVOR_LIMIT, FAVOR_LIMIT));
+        Notable.Builder state = settled.toBuilder();
+        state.putRelations(player, relation.build());
+        record(state, day, Event.Kind.BEFRIENDED, player, favor);
         return state.build();
     }
 
@@ -120,8 +161,8 @@ public final class NotableGrowth {
         Relation.Builder relation = before.toBuilder();
         relation.setPlayerLosses(before.getPlayerLosses() + 1);
         Notable.Builder state = settled.toBuilder();
-        state.setSpurredThrough(day);
-        state.setContentThrough(day + settings.mood().contentDays());
+        state.setSpurredThrough(day - 1);
+        state.setContentThrough(through(day, settings.mood().contentDays()));
         state.setRenown(settled.getRenown() + settings.standing().victoryRenown());
         state.putRelations(player, relation.build());
         record(state, day, Event.Kind.PREVAILED, player, 0);
@@ -162,18 +203,62 @@ public final class NotableGrowth {
         return levels;
     }
 
+    /**
+     * 成长等级：建档以来长了多少，只增不减。各式比档案起点多出来的级数（档案里没有的式是后学成的，从零算起），
+     * 加上两臂训练成长每满配置里的那么多万分点算一级。这里不封顶，拿它查表的一方按自己的表封顶。
+     */
+    public int grade(Notable notable, NotableProfile profile) {
+        int grade = notable.getArmGrowth() / settings.gradeGrowthStep();
+        for (Map.Entry<String, Long> form : notable.getFormsMap().entrySet()) {
+            int start = profile.startingLevels().getOrDefault(form.getKey(), 0);
+            grade += Math.max(0, scale.level(form.getValue()) - start);
+        }
+        return grade;
+    }
+
     /** 这一天按常态的百分之几成长：养伤不长，其次知耻，再次得意。 */
     private int rate(Notable.Builder state, long day) {
-        if (day <= state.getRestingThrough()) {
-            return 0;
+        return switch (mood(state.getRestingThrough(), state.getSpurredThrough(), state.getContentThrough(), day)) {
+            case RESTING -> 0;
+            case SPURRED -> settings.mood().spurRate();
+            case CONTENT -> settings.mood().contentRate();
+            case NORMAL -> NORMAL_RATE;
+        };
+    }
+
+    /** 这位人物在这一天的心境：养伤先于知耻，知耻先于得意。出事当天就算进了新的心境。 */
+    public NotableMood mood(Notable notable, long day) {
+        return mood(notable.getRestingThrough(), notable.getSpurredThrough(), notable.getContentThrough(), day);
+    }
+
+    private static NotableMood mood(long restingThrough, long spurredThrough, long contentThrough, long day) {
+        if (day <= restingThrough) {
+            return NotableMood.RESTING;
         }
-        if (day <= state.getSpurredThrough()) {
-            return settings.mood().spurRate();
+        if (day <= spurredThrough) {
+            return NotableMood.SPURRED;
         }
-        if (day <= state.getContentThrough()) {
-            return settings.mood().contentRate();
+        if (day <= contentThrough) {
+            return NotableMood.CONTENT;
         }
-        return NORMAL_RATE;
+        return NotableMood.NORMAL;
+    }
+
+    private void humble(Notable.Builder state, long day) {
+        // 败了或被打死：从当天起养伤，期满转知耻，原来的得意就此了结。配置成 0 日的那一段直接跳过。
+        NotableSettings.Mood mood = settings.mood();
+        long restingThrough = through(day, mood.restDays());
+        state.setRestingThrough(restingThrough);
+        state.setSpurredThrough(through(Math.max(day, restingThrough), mood.spurDays()));
+        state.setContentThrough(day - 1);
+    }
+
+    private static long through(long day, int days) {
+        // 从 day 当天起、往后再持续 days 日的一段心境到哪一天为止；0 日就是没有这一段，记成前一天。
+        if (days == 0) {
+            return day - 1;
+        }
+        return day + days;
     }
 
     private static long moodSpan(Notable.Builder state, long first) {

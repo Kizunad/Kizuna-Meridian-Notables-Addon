@@ -4,12 +4,14 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Event;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Ledger;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Notable;
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Relation;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
@@ -168,6 +170,153 @@ public class NotableGrowthTest {
 
         assertEquals(-100, state.getRelationsOrThrow(PLAYER).getFavor());
         assertEquals(30, state.getRelationsOrThrow(PLAYER).getPlayerWins());
+    }
+
+    @Test
+    public void moodTurnsOnTheDayOfTheEventAndFollowsTheDeadlines() {
+        // 建档当天是常态。第 5 日败：当天起养伤到第 7 日，第 8 至 37 日知耻，第 38 日回常态。
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 5);
+        Notable beaten = GROWTH.defeated(founded, profile, PLAYER, 5);
+
+        assertEquals(NotableMood.NORMAL, GROWTH.mood(founded, 5));
+        assertEquals(NotableMood.RESTING, GROWTH.mood(beaten, 5));
+        assertEquals(NotableMood.RESTING, GROWTH.mood(beaten, 7));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(beaten, 8));
+        assertEquals(NotableMood.SPURRED, GROWTH.mood(beaten, 37));
+        assertEquals(NotableMood.NORMAL, GROWTH.mood(beaten, 38));
+
+        // 第 20 日（知耻中）胜了另一名玩家：当天起得意到第 30 日，知耻就此了结，第 31 日回常态。
+        Notable won = GROWTH.prevailed(GROWTH.settle(beaten, profile, 20), OTHER, 20);
+        assertEquals(NotableMood.CONTENT, GROWTH.mood(won, 20));
+        assertEquals(NotableMood.CONTENT, GROWTH.mood(won, 30));
+        assertEquals(NotableMood.NORMAL, GROWTH.mood(won, 31));
+    }
+
+    @Test
+    public void beingSlainMarksAGrudgeAndRestsThenSpursLikeADefeat() {
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 0);
+        Notable slain = GROWTH.slain(founded, PLAYER, 0);
+        Relation relation = slain.getRelationsOrThrow(PLAYER);
+
+        assertTrue("打死他的玩家没有记成结仇", relation.getGrudge());
+        assertEquals(-40, relation.getFavor());
+        assertEquals("打死不算一场比试，不记胜场", 0, relation.getPlayerWins());
+        assertEquals("打死不动名声", 0, slain.getRenown());
+        assertEquals(Event.Kind.SLAIN, slain.getEvents(0).getKind());
+        assertEquals(PLAYER, slain.getEvents(0).getSubject());
+        // 心境和败给玩家一样：主练式知耻期末（第 32 日）到 3,900，第 42 日升到五级。
+        assertEquals(GROWTH.settle(GROWTH.defeated(founded, profile, PLAYER, 0), profile, 42).getFormsMap(),
+                GROWTH.settle(slain, profile, 42).getFormsMap());
+        assertEquals(3_900, GROWTH.settle(slain, profile, 32).getFormsOrThrow(LIFT));
+        assertEquals(4_200, GROWTH.settle(slain, profile, 42).getFormsOrThrow(LIFT));
+
+        // 以后结交，好感涨回来，仇还在。
+        Notable mended = GROWTH.befriended(GROWTH.befriended(slain, PLAYER, 100, 1), PLAYER, 100, 1);
+        assertEquals(100, mended.getRelationsOrThrow(PLAYER).getFavor());
+        assertTrue("结交把结过的仇撤掉了", mended.getRelationsOrThrow(PLAYER).getGrudge());
+    }
+
+    @Test
+    public void disruptionOnlyLowersThatPlayersFavor() {
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 0);
+        Notable disrupted = GROWTH.disrupted(founded, PLAYER, 0);
+
+        assertEquals(-20, disrupted.getRelationsOrThrow(PLAYER).getFavor());
+        assertFalse(disrupted.getRelationsOrThrow(PLAYER).getGrudge());
+        assertEquals(NotableMood.NORMAL, GROWTH.mood(disrupted, 0));
+        assertEquals(0, disrupted.getRenown());
+        assertEquals(Event.Kind.DISRUPTED, disrupted.getEvents(0).getKind());
+        assertEquals("搅场不改成长", GROWTH.settle(founded, profile, 30).getFormsMap(),
+                GROWTH.settle(disrupted, profile, 30).getFormsMap());
+        // 搅六回就到底了。
+        Notable state = disrupted;
+        for (int time = 0; time < 5; time++) {
+            state = GROWTH.disrupted(state, PLAYER, 0);
+        }
+        assertEquals(-100, state.getRelationsOrThrow(PLAYER).getFavor());
+    }
+
+    @Test
+    public void befriendingAddsTheGivenFavorAndEachPlayerKeepsTheirOwnAccount() {
+        NotableProfile profile = swordsman();
+        Notable state = GROWTH.found(profile, 0);
+        state = GROWTH.befriended(state, PLAYER, 10, 3);
+        state = GROWTH.befriended(state, PLAYER, 5, 3);
+        state = GROWTH.disrupted(state, OTHER, 3);
+        state = GROWTH.defeated(state, profile, OTHER, 3);
+
+        assertEquals(15, state.getRelationsOrThrow(PLAYER).getFavor());
+        assertEquals(0, state.getRelationsOrThrow(PLAYER).getPlayerWins());
+        // 另一名玩家：搅场 −20，胜了服气的人 +5。
+        assertEquals(-15, state.getRelationsOrThrow(OTHER).getFavor());
+        assertEquals(1, state.getRelationsOrThrow(OTHER).getPlayerWins());
+        Event befriended = state.getEvents(0);
+        assertEquals(Event.Kind.BEFRIENDED, befriended.getKind());
+        assertEquals(10, befriended.getValue());
+        assertEquals(3, befriended.getDay());
+        Notable founded = GROWTH.found(profile, 0);
+        assertThrows(IllegalArgumentException.class, () -> GROWTH.befriended(founded, PLAYER, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> GROWTH.befriended(founded, PLAYER, 101, 0));
+    }
+
+    @Test
+    public void gradeCountsLevelsGainedSinceTheProfileAndLimbGrowthSteps() {
+        // 勤度 30、两式四级起、待学一式。建档当天成长等级是 0。
+        NotableProfile profile = swordsman();
+        Notable founded = GROWTH.found(profile, 0);
+        assertEquals(0, GROWTH.grade(founded, profile));
+
+        // 第 10 日：领悟点攒到 300，学成第三式（一级，算 1）；训练成长 300 万分点，不到一步。
+        Notable day10 = GROWTH.settle(founded, profile, 10);
+        assertTrue(day10.containsForms(SWEEP));
+        assertEquals(300, day10.getArmGrowth());
+        assertEquals(1, GROWTH.grade(day10, profile));
+
+        // 第 42 日：训练成长 1,260 过了第一步（+1）；后学的式得半份，32 日 480 经验到二级（+1）。
+        Notable day42 = GROWTH.settle(founded, profile, 42);
+        assertEquals(1_260, day42.getArmGrowth());
+        assertEquals(480, day42.getFormsOrThrow(SWEEP));
+        assertEquals(3, GROWTH.grade(day42, profile));
+
+        // 第 70 日：主练式 2,100 + 70 × 30 = 4,200 升五级（+1）；训练成长 2,100 还是一步；后学的式 900 到三级（+1）。
+        Notable day70 = GROWTH.settle(founded, profile, 70);
+        assertEquals(4_200, day70.getFormsOrThrow(LIFT));
+        assertEquals(900, day70.getFormsOrThrow(SWEEP));
+        assertEquals(5, GROWTH.grade(day70, profile));
+
+        // 只增不减：往后每一日都不比前一日低。
+        int previous = 0;
+        for (long day = 0; day <= 400; day++) {
+            int grade = GROWTH.grade(GROWTH.settle(founded, profile, day), profile);
+            assertTrue("第 " + day + " 日成长等级降了", grade >= previous);
+            previous = grade;
+        }
+    }
+
+    @Test
+    public void moodsConfiguredToZeroDaysAreSkipped() {
+        // 养伤 0 日：败的当天直接知耻；知耻也 0 日：当天就是常态。
+        String text = defaultsText();
+        NotableProfile profile = swordsman();
+        var noRest = new NotableGrowth(NotableSettings.parse(text.replace("rest_days = 2", "rest_days = 0")), SCALE);
+        Notable beaten = noRest.defeated(noRest.found(profile, 4), profile, PLAYER, 4);
+        assertEquals(NotableMood.SPURRED, noRest.mood(beaten, 4));
+        assertEquals(NotableMood.SPURRED, noRest.mood(beaten, 34));
+        assertEquals(NotableMood.NORMAL, noRest.mood(beaten, 35));
+        var neither = new NotableGrowth(NotableSettings.parse(text.replace("rest_days = 2", "rest_days = 0")
+                .replace("spur_days = 30", "spur_days = 0")), SCALE);
+        assertEquals(NotableMood.NORMAL, neither.mood(neither.defeated(neither.found(profile, 4), profile, PLAYER, 4), 4));
+    }
+
+    private static String defaultsText() {
+        try (var input = NotableSettings.class.getResourceAsStream(NotableSettings.DEFAULT_RESOURCE)) {
+            return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     @Test

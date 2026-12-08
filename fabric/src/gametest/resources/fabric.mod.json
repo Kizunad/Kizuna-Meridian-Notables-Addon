@@ -10,7 +10,8 @@
     ],
     "fabric-gametest": [
       "dev.kizuna.meridian.notables.fabric.NotableLedgerGameTest",
-      "dev.kizuna.meridian.notables.fabric.NotableBodyGameTest"
+      "dev.kizuna.meridian.notables.fabric.NotableBodyGameTest",
+      "dev.kizuna.meridian.notables.fabric.NotableEventsGameTest"
     ]
   },
   "depends": {

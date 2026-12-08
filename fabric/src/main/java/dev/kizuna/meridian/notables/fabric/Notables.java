@@ -1,12 +1,18 @@
 package dev.kizuna.meridian.notables.fabric;
 
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Event;
 import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Notable;
+import dev.kizuna.meridian.notables.protocol.pb.NotableMessages.Relation;
 import dev.kizuna.meridian.notables.server.NotableGrowth;
+import dev.kizuna.meridian.notables.server.NotableMood;
 import dev.kizuna.meridian.notables.server.NotableProfile;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
@@ -14,7 +20,8 @@ import net.minecraft.world.entity.Mob;
 /**
  * 江湖人物的公开入口：内容附属在自己初始化时登记人物档案，之后按人物键查他此刻的成长；
  * 人物到场时调 {@link #embody} 把成长落到他的身体上，比试收场时调 {@link #absorb} 把实战练出来的经验读回账本。
- * 本模组不认识任何具体人物。
+ * 玩家和他之间出的事（胜、负、搅场、打死、结交）由内容附属在自己的收场点上报，本模组不自己判胜负，
+ * 也不认识任何具体人物。上报和查询都只在服务器线程上调。
  */
 public final class Notables {
     private static final Map<String, NotableProfile> PROFILES = new TreeMap<>();
@@ -54,6 +61,76 @@ public final class Notables {
     /** 这位人物结算到今天的成长；没登记过的键为空。还没建档的此刻建档。 */
     public static Optional<Notable> view(MinecraftServer server, String key) {
         return profile(key).map(profile -> NotableLedger.get(server).settled(server, profile));
+    }
+
+    /** 这位人物今天的心境；没登记过的键为空。 */
+    public static Optional<NotableMood> mood(MinecraftServer server, String key) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return view(server, key).map(notable -> growth.mood(notable, today(server)));
+    }
+
+    /**
+     * 这位人物的成长等级：建档以来各式多出来的级数，加上训练成长折成的级数，只增不减、不封顶。
+     * 内容附属拿它查自己的表（查表的一方封顶）。没登记过的键为空。
+     */
+    public static Optional<Integer> grade(MinecraftServer server, String key) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return profile(key).map(profile -> growth.grade(NotableLedger.get(server).settled(server, profile), profile));
+    }
+
+    /** 这位人物和这名玩家之间的账：好感、胜负场、有没有结仇；没打过交道的是全零的一条。没登记过的键为空。 */
+    public static Optional<Relation> relation(MinecraftServer server, String key, UUID player) {
+        return view(server, key)
+                .map(notable -> notable.getRelationsOrDefault(player.toString(), Relation.getDefaultInstance()));
+    }
+
+    /** 这位人物最近 days 个世界日（含今天）里出的事，旧的在前；没登记过的键是空表。 */
+    public static List<Event> recent(MinecraftServer server, String key, int days) {
+        long since = today(server) - days;
+        return view(server, key).map(notable -> notable.getEventsList().stream()
+                .filter(event -> event.getDay() > since).toList()).orElse(List.of());
+    }
+
+    /** 他今天败给了这名玩家：先养伤、期满转知耻，记这名玩家胜一场，好感按性情增减。键没登记过返回 false。 */
+    public static boolean defeated(MinecraftServer server, String key, UUID player) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return happened(server, key,
+                profile -> (notable, day) -> growth.defeated(notable, profile, player.toString(), day));
+    }
+
+    /** 他今天胜了这名玩家：得意几日，记这名玩家负一场。键没登记过返回 false。 */
+    public static boolean prevailed(MinecraftServer server, String key, UUID player) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return happened(server, key, profile -> (notable, day) -> growth.prevailed(notable, player.toString(), day));
+    }
+
+    /** 他今天被这名玩家搅了场：对这名玩家的好感降。键没登记过返回 false。 */
+    public static boolean disrupted(MinecraftServer server, String key, UUID player) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return happened(server, key, profile -> (notable, day) -> growth.disrupted(notable, player.toString(), day));
+    }
+
+    /** 他今天被这名玩家打死：结仇、好感大降，先养伤、期满转知耻。键没登记过返回 false。 */
+    public static boolean slain(MinecraftServer server, String key, UUID player) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return happened(server, key, profile -> (notable, day) -> growth.slain(notable, player.toString(), day));
+    }
+
+    /** 他今天和这名玩家结交：好感加 favor（按这件事的分量给，1 到 100）。键没登记过返回 false。 */
+    public static boolean befriended(MinecraftServer server, String key, UUID player, int favor) {
+        NotableGrowth growth = NotablesFabric.growth();
+        return happened(server, key,
+                profile -> (notable, day) -> growth.befriended(notable, player.toString(), favor, day));
+    }
+
+    private static boolean happened(MinecraftServer server, String key,
+                                    Function<NotableProfile, BiFunction<Notable, Long, Notable>> event) {
+        Optional<NotableProfile> profile = profile(key);
+        if (profile.isEmpty()) {
+            return false;
+        }
+        NotableLedger.get(server).happened(server, profile.get(), event.apply(profile.get()));
+        return true;
     }
 
     /**

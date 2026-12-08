@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -145,6 +146,18 @@ final class NotableLedger extends SavedData {
         Ledger after = NotableLedgers.practiced(ledger, NotablesFabric.growth(), profile.key(), observed, today);
         if (after != ledger) {
             ledger = after;
+            setDirty();
+        }
+    }
+
+    /** 先把这位人物结到今天，再把今天出的这件事（规则按他结好的记录和今天的世界日算）记进账本。 */
+    void happened(MinecraftServer server, NotableProfile profile, BiFunction<Notable, Long, Notable> event) {
+        long today = today(server);
+        settle(profile, today);
+        Notable before = ledger.getNotablesOrThrow(profile.key());
+        Notable after = event.apply(before, today);
+        if (after != before) {
+            ledger = ledger.toBuilder().putNotables(profile.key(), after).build();
             setDirty();
         }
     }

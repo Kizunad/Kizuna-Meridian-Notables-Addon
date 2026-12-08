@@ -11,7 +11,7 @@ message Ledger {
   int64 debug_day_offset = 3;
 }
 
-// 一位人物的成长。世界日从 0 起；「through」是含当日的最后一天，小于等于建档日就是没有这段心境。
+// 一位人物的成长。世界日从 0 起；「through」是含当日的最后一天，比当天早就是眼下没有这段心境。
 message Notable {
   // 建档那天；之前的日子不补算。
   int64 founded_day = 1;
@@ -43,6 +43,8 @@ message Relation {
   // 这名玩家胜过他、输给他各几场。
   int32 player_wins = 2;
   int32 player_losses = 3;
+  // 结仇：这名玩家打死过他。立了就不撤，好感以后涨回来也还在。
+  bool grudge = 4;
 }
 
 message Event {
@@ -55,6 +57,11 @@ message Event {
     // 败给玩家、胜了玩家：subject 是玩家 UUID。
     DEFEATED = 3;
     PREVAILED = 4;
+    // 被玩家搅了场、被玩家打死：subject 是玩家 UUID。
+    DISRUPTED = 5;
+    SLAIN = 6;
+    // 和玩家结交：subject 是玩家 UUID，value 是这一次加的好感。
+    BEFRIENDED = 7;
   }
   int64 day = 1;
   Kind kind = 2;

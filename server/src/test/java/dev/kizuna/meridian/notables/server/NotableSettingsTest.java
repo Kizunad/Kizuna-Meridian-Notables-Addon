@@ -20,8 +20,9 @@ public class NotableSettingsTest {
 
         assertEquals(new NotableSettings.Mood(2, 30, 200, 10, 50), settings.mood());
         assertEquals(new NotableSettings.Study(50, 4, 300), settings.study());
-        assertEquals(new NotableSettings.Standing(1, 2, -1, 2, 5), settings.standing());
+        assertEquals(new NotableSettings.Standing(1, 2, -1, 2, 5, 20, 40), settings.standing());
         assertEquals(5_000, settings.growthCap());
+        assertEquals(1_250, settings.gradeGrowthStep());
         assertEquals(64, settings.eventsKept());
         assertEquals(16, settings.settlesPerTick());
         assertEquals(200, settings.readBackTicks());
@@ -51,6 +52,10 @@ public class NotableSettingsTest {
                 () -> NotableSettings.parse(defaults.replace("side_share = 50", "side_share = 101")));
         assertThrows(IllegalArgumentException.class,
                 () -> NotableSettings.parse(defaults.replace("spur_rate = 200", "spur_rate = 2.5")));
+        assertThrows(IllegalArgumentException.class,
+                () -> NotableSettings.parse(defaults.replace("slain_favor = 40", "slain_favor = 101")));
+        assertThrows(IllegalArgumentException.class,
+                () -> NotableSettings.parse(defaults.replace("disrupt_favor = 20", "disrupt_favor = -1")));
     }
 
     @Test
