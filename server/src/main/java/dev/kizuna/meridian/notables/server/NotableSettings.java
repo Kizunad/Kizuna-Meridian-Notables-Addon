@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.tomlj.Toml;
 import org.tomlj.TomlParseResult;
 
@@ -45,18 +47,27 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
                            int disruptFavor, int slainFavor) { }
 
     public static NotableSettings load(Path path) {
-        // 首次启动导出可编辑默认值；以后读取已有配置，不重写运营方的调整。
+        return load(path, added -> { });
+    }
+
+    /**
+     * 首次启动导出可编辑默认值；以后读取已有配置，不重写运营方的调整。旧版导出的文件缺新加的键时，
+     * 按默认值补上并写回文件，补了哪些键交给 {@code filled}（调用方记一行日志）。
+     */
+    public static NotableSettings load(Path path, Consumer<List<String>> filled) {
         try {
             if (!Files.exists(path)) {
                 Files.createDirectories(path.toAbsolutePath().getParent());
-                try (InputStream input = NotableSettings.class.getResourceAsStream(DEFAULT_RESOURCE)) {
-                    if (input == null) {
-                        throw new IllegalStateException("缺少默认配置 " + DEFAULT_RESOURCE);
-                    }
-                    Files.copy(input, path);
-                }
+                Files.writeString(path, defaultText());
             }
-            return parse(Files.readString(path));
+            var backfill = ConfigBackfill.fill(Files.readString(path), defaultText());
+            // 先解析补齐后的配置，合法才写回：有不认识的键或非法值时文件保持原样，照旧拒绝启动。
+            NotableSettings settings = parse(backfill.text());
+            if (!backfill.added().isEmpty()) {
+                Files.writeString(path, backfill.text());
+                filled.accept(backfill.added());
+            }
+            return settings;
         } catch (IOException failure) {
             throw new IllegalStateException("读不了江湖人物配置：" + path, failure);
         }
@@ -64,18 +75,22 @@ public record NotableSettings(Mood mood, Study study, Standing standing, int gro
 
     public static NotableSettings defaults() {
         // 单测和没有配置目录的调用方直接读包内默认值。
+        return parse(defaultText());
+    }
+
+    private static String defaultText() {
         try (InputStream input = NotableSettings.class.getResourceAsStream(DEFAULT_RESOURCE)) {
             if (input == null) {
                 throw new IllegalStateException("缺少默认配置 " + DEFAULT_RESOURCE);
             }
-            return parse(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException failure) {
             throw new IllegalStateException("读不了默认配置 " + DEFAULT_RESOURCE, failure);
         }
     }
 
     public static NotableSettings parse(String text) {
-        // 每个键都要写；不认识的键拒绝，免得写错键名还以为生效了。
+        // 每个键都要写（load 先按默认值补齐旧文件缺的键）；不认识的键拒绝，免得写错键名还以为生效了。
         TomlParseResult config = Toml.parse(text);
         if (config.hasErrors()) {
             throw new IllegalArgumentException("江湖人物配置格式不对：" + config.errors());

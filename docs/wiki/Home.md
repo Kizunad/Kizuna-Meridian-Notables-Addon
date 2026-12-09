@@ -158,10 +158,10 @@ Framework 不许附属在 `/meridian` 下开新的二级节点，所以都挂在
 
 ## 配置
 
-`config/meridian-notables.toml`，首次启动导出，每个键都要写，不认识的键拒绝启动。
+`config/meridian-notables.toml`，首次启动导出，不认识的键拒绝启动。
 
-手里有早先导出的 `config/meridian-notables.toml`（里面没有 `rest_gap_days`）时，服务端会拒绝启动：补一行
-`rest_gap_days = 1`，或者删掉这个文件让它重新导出。`rest_days` 原先写得比 7 大的，也要改到 7 以内。
+早先导出的文件缺新版加的键（例如 12-09 以前导出的文件没有 `rest_gap_days`）时，启动时按默认值补上、写回文件，日志记一行
+info；已经写过的值和注释不动。`rest_days` 原先写得比 7 大的仍然拒绝启动，要改到 7 以内。
 
 | 键 | 默认 | 含义 |
 |---|---:|---|

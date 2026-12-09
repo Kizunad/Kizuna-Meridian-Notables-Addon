@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.notables.server;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -9,6 +10,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.Test;
@@ -62,6 +64,47 @@ public class NotableSettingsTest {
                 () -> NotableSettings.parse(defaults.replace("slain_favor = 40", "slain_favor = 101")));
         assertThrows(IllegalArgumentException.class,
                 () -> NotableSettings.parse(defaults.replace("disrupt_favor = 20", "disrupt_favor = -1")));
+    }
+
+    @Test
+    public void anOldConfigMissingNewKeysLoadsAndIsCompletedOnDisk() throws IOException {
+        // 加 rest_gap_days 之前（fac4fdc，12-08）导出的文件：照常启动，按默认值补上并写回，运营方改过的值不动。
+        Path file = Files.createTempDirectory("notables-upgrade").resolve("meridian-notables.toml");
+        String old;
+        try (InputStream input = getClass().getResourceAsStream("/config-before-rest-gap/meridian-notables.toml")) {
+            old = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        assertFalse(old.contains("rest_gap_days"));
+        Files.writeString(file, old.replace("settles_per_tick = 16", "settles_per_tick = 4"));
+        var reported = new ArrayList<List<String>>();
+
+        NotableSettings settings = NotableSettings.load(file, reported::add);
+
+        assertEquals(List.of(List.of("rest_gap_days")), reported);
+        assertEquals(1, settings.mood().restGapDays());
+        assertEquals(4, settings.settlesPerTick());
+        String written = Files.readString(file);
+        assertTrue(written.startsWith(old.replace("settles_per_tick = 16", "settles_per_tick = 4")));
+        assertTrue(written.contains("\nrest_gap_days = 1\n"));
+        assertEquals(settings, NotableSettings.parse(written));
+        // 补齐以后再读不再改文件、不再报。
+        NotableSettings.load(file, reported::add);
+        assertEquals(1, reported.size());
+        assertEquals(written, Files.readString(file));
+    }
+
+    @Test
+    public void backfilledKeysGoAboveTheFirstTable() {
+        // 有表的配置：补的顶层键插在第一个表头前，不落进表里；不认识的键和原有注释留着。
+        var filled = ConfigBackfill.fill("# 运营方的注释\nkept = 5\nodd = 1\n[section]\ninner = 2\n",
+                "# 说明 a\nkept = 1\n# 说明 b\nfresh = 3\n[section]\ninner = 9\n");
+
+        assertEquals(List.of("fresh"), filled.added());
+        assertEquals("# 运营方的注释\nkept = 5\nodd = 1\n" + ConfigBackfill.HEADER + "\n# 说明 b\nfresh = 3\n\n"
+                + "[section]\ninner = 2\n", filled.text());
+        var toml = org.tomlj.Toml.parse(filled.text());
+        assertEquals(Long.valueOf(3), toml.getLong("fresh"));
+        assertEquals(Long.valueOf(2), toml.getLong("section.inner"));
     }
 
     @Test
