@@ -6,6 +6,6 @@
   "commands.meridian_notables.show.form": "  %s：%s 级，经验 %s",
   "commands.meridian_notables.show.studying": "  在学 %s，领悟点 %s",
   "commands.meridian_notables.advance": "世界日拨到第 %s 日",
-  "commands.meridian_notables.heal": "%s 今天起不再养伤",
-  "commands.meridian_notables.forget": "%s 的账本记录已清掉，下次结算时照档案重新建档"
+  "commands.meridian_notables.heal": "自今日起结束 %s 的养伤，其余记录不动。",
+  "commands.meridian_notables.forget": "%s 的账本记录已清空，下次结算按档案重建。"
 }
